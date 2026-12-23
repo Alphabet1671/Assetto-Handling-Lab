@@ -7,7 +7,7 @@ Handling Lab runs offline vehicle handling tests in Assetto Corsa through Conten
 - **Mode ZIP** adds the manual dashboard to a system that already has the track. Close the simulator and merge the extension folder into the game directory.
 - **SHA256SUMS.txt** lists the checksums for all three ZIPs.
 
-[Installation instructions](https://github.com/Alphabet1671/Assetto-Handling-Lab/blob/v0.2.0/INSTALL.md) · [Robot API and telemetry guide](https://github.com/Alphabet1671/Assetto-Handling-Lab/blob/v0.2.0/PROGRAMS.md)
+[Installation instructions](https://github.com/Alphabet1671/Assetto-Handling-Lab/blob/v0.2.1/INSTALL.md) · [Robot API and telemetry guide](https://github.com/Alphabet1671/Assetto-Handling-Lab/blob/v0.2.1/PROGRAMS.md)
 
 ### Compatibility
 

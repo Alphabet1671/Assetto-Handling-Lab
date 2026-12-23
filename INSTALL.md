@@ -1,4 +1,4 @@
-# Install Handling Lab 0.2.0
+# Install Handling Lab 0.2.1
 
 ## Pick a download
 

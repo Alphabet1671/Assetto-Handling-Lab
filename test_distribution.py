@@ -89,4 +89,6 @@ class DistributionTests(TestCase):
     def test_discovery(self):
         self.install()
         with mock.patch.dict('os.environ',{'AC_GAME_DIR':'','AC_DOCUMENTS':'','AC_CONTENT_MANAGER':''}):
-            self.assertEqual(resolve(setup.LOCAL),(self.game,self.base/'Docs',self.base/'Content Manager.exe'))
+            # Hosted Windows runners can use an 8.3 alias for the temporary folder.
+            expected=(self.game,self.base/'Docs',self.base/'Content Manager.exe')
+            self.assertEqual(resolve(setup.LOCAL),tuple(path.resolve() for path in expected))

@@ -2,6 +2,7 @@ name: Publish Handling Lab
 
 on:
   push:
+    branches: [main]
     tags: ['v*.*.*']
 
 permissions:
@@ -15,25 +16,37 @@ jobs:
       run:
         shell: bash
     steps:
-      - name: Fetch the public tagged source
+      - name: Fetch the public source
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           git clone --depth 1 --branch "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" source
           cd source
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "v$(python -c 'from setup_harness import VERSION; print(VERSION, end="")')" = "$GITHUB_REF_NAME"
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            test "v$(python -c 'from setup_harness import VERSION; print(VERSION, end="")')" = "$GITHUB_REF_NAME"
+          fi
 
-      - name: Run offline tests and verify all three archives
+      - name: Test installer, archive contents and driving programs
         working-directory: source
         run: |
           set -euo pipefail
-          python -B -m unittest -v test_distribution test_programs test_exports.StartupTests
+          python -B -m unittest -v test_distribution test_programs test_exports.StartupTests 2>&1 | tee ../tests.log || {
+            grep -E '^(FAIL|ERROR|[A-Za-z]+Error:)' ../tests.log | while read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+
+      - name: Build the three release packages
+        working-directory: source
+        run: |
           python -B build_release.py
-          cd dist
-          sha256sum --check SHA256SUMS.txt
+
+      - name: Verify the package checksums
+        working-directory: source/dist
+        run: sha256sum --check SHA256SUMS.txt
 
       - name: Publish the tagged downloads
+        if: github.ref_type == 'tag'
         working-directory: source
         env:
           GH_TOKEN: ${{ github.token }}

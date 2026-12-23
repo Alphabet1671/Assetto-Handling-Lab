@@ -11,7 +11,7 @@ import tempfile
 from configparser import ConfigParser
 from locations import ROOT, LOCAL, GAME, DOCUMENTS, CM
 
-VERSION='0.2.0'
+VERSION='0.2.1'
 STATE=ROOT/'install-state.local.json'
 TRACK='flat_test_ground'
 MODE='handling-lab'

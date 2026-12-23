@@ -16,9 +16,9 @@ The launcher remains Content Manager. Its [mode discovery code](https://github.c
 2. From a clean release tree run **python -B build_release.py**. It uses bundled assets. To regenerate the square and artwork from source, use **python -B build_release.py --rebuild-track** with Pillow including FreeType and the Windows Arial fonts. A raw development checkout without bundled assets can first run **python -B build_ground.py**. Do not build from a live session's track directory.
 3. Under **dist**, review the three versioned ZIPs and **SHA256SUMS.txt**. The build accepts only explicit public files, checks ZIP integrity, normalizes CMD line endings, and rejects local user paths. Hashes verify content equality. They are not publisher signatures.
 4. Extract the full ZIP to a different writable folder with spaces. Test setup, repeated setup, doctor, a live automatic practice through CM, restoration, uninstallation and preservation of earlier content. Run **python -B -m unittest -v** with AC closed after setup. Test the dashboard in CM, including a manual drive. Verify each target CSP version on a clean Windows machine before advertising support. Check that the track-only archive imports through CM. Test the separate mode by folder copy.
-5. Once the release is ready for publication, push a tag matching the version, for example **v0.2.0**. The GitHub Actions release job verifies the tag, runs offline tests, builds the packages and publishes the three ZIPs and checksums. Confirm that each download matches its published hash. For support ask for versions, the command used and redacted error text.
+5. Check the GitHub Actions results on main. Once the release is ready for publication, push a tag matching the version, for example **v0.2.1**. The release job verifies the tag, runs offline tests, builds the packages and publishes the three ZIPs and checksums. Confirm that each download matches its published hash. For support ask for versions, the command used and redacted error text.
 
-## Preview notes for 0.2.0
+## Release notes for 0.2.1
 
 - Adams/Car-style event API and CSV playback. See [program limits and units](PROGRAMS.md) before comparing test results.
 - Transposed ACbin v2 storage. Read v1 and v2, export compressed MDF4, MATLAB MAT and experimental MoTeC LD. Test the LD in a licensed i2 installation before promising i2 compatibility.
