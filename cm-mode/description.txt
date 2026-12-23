@@ -1,0 +1,3 @@
+Choose Flat Test Ground 2 km and Optimal grip. Start from the center and drive with your own controls. The plot shows lateral and longitudinal acceleration with a 1 g outer ring. The amber distance warning starts 80 m before the nearest edge.
+
+This mode displays measurements only. Launch robot.cmd from the companion Windows folder for automatic control, recorded tests and batch runs.

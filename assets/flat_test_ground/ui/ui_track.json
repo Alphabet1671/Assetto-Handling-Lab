@@ -1,0 +1,17 @@
+{
+  "name": "Flat Test Ground 2 km",
+  "description": "A level 2,000 m square for single-car handling tests. Start in the center. White crosses mark 100 m intervals. Blue circles have a 30 m radius. Use Practice with Optimal grip. The amber perimeter marks the edge of the test area.",
+  "tags": [
+    "testing",
+    "handling",
+    "skidpad",
+    "practice"
+  ],
+  "country": "Fictional",
+  "city": "",
+  "length": "2000 m",
+  "width": "2000 m",
+  "pitboxes": "1",
+  "run": "point-to-point",
+  "version": "1.0"
+}

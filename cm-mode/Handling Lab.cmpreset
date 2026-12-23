@@ -1,0 +1,13 @@
+{
+  "Mode": "/Pages/Drive/QuickDrive_Custom.xaml?Id=handling-lab",
+  "TrackId": "flat_test_ground",
+  "WeatherId": "4_mid_clear",
+  "RealConditions": false,
+  "Temperature": 26,
+  "Time": 43200,
+  "TimeMultipler": 1,
+  "TrackPropertiesPreset": "Optimal",
+  "wsf": 0,
+  "wst": 0,
+  "wd": 0
+}

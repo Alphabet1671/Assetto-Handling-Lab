@@ -1,0 +1,161 @@
+"""Offline exports and Python reader. The live controller has no scientific dependencies."""
+from pathlib import Path
+import json, re, struct, subprocess, sys, zipfile
+from datetime import datetime
+from recorder import raw_frames
+
+FORMATS=('mf4','mat','ld')
+
+def export(path, fmt, hz=100):
+    if fmt not in FORMATS: raise ValueError(fmt)
+    path=Path(path).resolve()
+    dest=path.with_suffix('.'+fmt)
+    if dest.exists(): raise FileExistsError(dest)
+    interpreter=Path(__file__).parent/'.mdf-env/Scripts/python.exe'
+    if not interpreter.is_file(): raise RuntimeError('Run setup.cmd analysis first')
+    subprocess.run([str(interpreter),str(Path(__file__).resolve()),str(path),fmt,str(hz)],check=True)
+    return dest
+
+def streams(path):
+    """Yield (source, int64 acquisition ns, ordered name -> NumPy vector)."""
+    import numpy as np
+    if Path(path).suffix.lower()=='.mf4':
+        from asammdf import MDF
+        with MDF(path) as mdf:
+            seen=set()
+            for i,group in enumerate(mdf.groups):
+                source=group.channel_group.acq_name
+                if not source or source in seen or not source.isidentifier():
+                    raise ValueError('Expected Handling Lab MDF acquisition groups')
+                seen.add(source)
+                fields={}
+                signals=mdf.select([(None,i,j) for j in range(1,len(group.channels))],raw=True)
+                if not signals: raise ValueError('Empty MDF acquisition group')
+                for channel in signals:
+                    prefix,_,name=channel.name.partition('.')
+                    if prefix!=source or not name or name in fields:
+                        raise ValueError('Expected unique Handling Lab MDF channels')
+                    v=channel.samples
+                    if v.dtype.kind=='S': v=np.char.decode(v,channel.encoding or 'utf-8')
+                    fields[name]=v
+                yield source,np.rint(signals[0].timestamps*1e9).astype('i8'),fields
+        return
+    with zipfile.ZipFile(path) as z:
+        for source,spec in json.loads(z.read('schema.json'))['streams'].items():
+            types=[('clock','<i8')]
+            names=iter(spec['fields'])
+            for count,code in re.findall(r'(\d*)([ifIBsx])',spec['format']):
+                count=int(count or 1)
+                if code=='x': types.append(('pad'+str(len(types)),'V'+str(count)))
+                elif code=='s': types.append((next(names),'V'+str(count)))
+                else:
+                    dtype={'i':'<i4','I':'<u4','f':'<f4','B':'u1'}[code]
+                    types.extend((next(names),dtype) for _ in range(count))
+            a=np.frombuffer(raw_frames(z,source,spec),dtype=np.dtype(types))
+            if len(a)!=spec['frames'] or next(names,None) is not None: raise ValueError(source)
+            fields={}
+            for name in spec['fields']:
+                v=a[name]
+                if v.dtype.kind=='V':
+                    v=np.array([bytes(x).decode('utf-16-le',errors='replace').partition('\0')[0]
+                                for x in v],dtype='U')
+                fields[name]=v
+            yield source,a['clock'],fields
+
+def unit(name):
+    token=name.split('.')[-1]
+    if re.fullmatch(r'(lua|car)\.(FL|FR|RL|RR)\.(fx|fy|load)',name): return 'N'
+    if token in ('mz','brakeTorque','driveTorque','drivetrainTorque','steerTorque'): return 'Nm'
+    if token=='slipAngle' and name.startswith('lua.'): return 'deg'
+    if '.accG.' in name or name.startswith('lua.car.acceleration.'): return 'g'
+    if '.localAngularVelocity.' in name: return 'rad/s'
+    if '.position.' in name or '.contactPoint.' in name: return 'm'
+    return {'speedKmh':'km/h','speedMs':'m/s','rpm':'rpm','slipAngleDeg':'deg',
+            'suspensionTravel':'m','steerLock':'deg','mass':'kg','cgHeight':'m',
+            'tyreRadius':'m','tyreLoadedRadius':'m','camberRad':'rad','airDensity':'kg/m3'}.get(token,'')
+
+def mat(path):
+    import numpy as np
+    from scipy.io import savemat
+    groups={}
+    for src,t,fields in streams(path):
+        names=[n for n,v in fields.items() if v.dtype.kind!='U']
+        txt=[n for n in fields if n not in names]
+        groups[src]=dict(elapsed_ns=t,names=np.array(names,object),
+                         units=np.array([unit(src+'.'+n) for n in names],object),
+                         data=np.column_stack([fields[n].astype('f8') for n in names]),
+                         text_names=np.array(txt,object),
+                         text=np.column_stack([fields[n] for n in txt]).astype(object) if txt else np.empty((len(t),0)))
+    with path.with_suffix('.mat').open('xb') as out:
+        savemat(out,groups,do_compression=True,oned_as='column')
+
+def ld(path,hz):
+    """Float32 LD preview, using only observed values held on a uniform timebase."""
+    import numpy as np
+    if not 1<=hz<=1000: raise ValueError('Choose an integer frequency from 1 to 1000 Hz')
+    dest=path.with_suffix('.ld')
+    side=path.with_suffix('.ld.json')
+    if dest.exists() or side.exists(): raise FileExistsError('LD or its channel map already exists')
+    data=list(streams(path))
+    active=[t for src,t,_ in data if src!='static' and len(t)]
+    if not active: raise ValueError('No dynamic samples')
+    start=max(t[0] for t in active)
+    end=min(t[-1] for t in active)
+    if end<=start: raise ValueError('No common time window')
+    grid=start+np.arange(int(end-start)*hz//10**9+1,dtype=np.int64)*10**9//hz
+    mapping=dict(start_ns=int(start),last_ns=int(grid[-1]),hz=hz,samples=len(grid),
+                 method='previous observation, common time range, float32',channels={},omitted={})
+    used=set()
+    channels=[]
+    for src,t,fields in data:
+        if np.any(np.diff(t)<0): raise ValueError('Unordered clock in '+src)
+        indices=np.searchsorted(t,grid,side='right')-1
+        for field,v in fields.items():
+            full=src+'.'+field
+            if not len(v) or v.dtype.kind=='U' or not np.isfinite(v).any():
+                mapping['omitted'][full]='text' if v.dtype.kind=='U' else 'no finite samples'
+                continue
+            name=full.encode('ascii','replace').decode()
+            if len(name)>31 or name.lower() in used:
+                name=name[:25]+'_%05d'%len(channels)
+            if name.lower() in used: raise ValueError('LD name collision: '+full)
+            used.add(name.lower())
+            mapping['channels'][name]=full
+            channels.append((name,unit(full),v,indices))
+    # The common LD layout has a fixed file header and linked 124-byte channel records.
+    record=struct.Struct('<IIII4H4h32s8s12s40x')
+    event=struct.pack('<64s64s1024sH',b'Handling Lab',b'Offline practice',path.stem.encode('ascii','replace'),0)
+    header=bytearray(1762)
+    count=len(channels)
+    first=len(header)+len(event)
+    offset=first+record.size*count
+    if not count or count>53000 or offset+count*len(grid)*4>=2**32:
+        raise ValueError('LD file exceeds format limits. Reduce --hz or shorten the run.')
+    struct.pack_into('<I4xII20xI',header,0,64,first,offset,len(header))
+    struct.pack_into('<HHHI8sHHI',header,64,1,0x4240,15,1,b'AC',1,0,count)
+    try: date=datetime.strptime(path.name[:15],'%Y%m%d_%H%M%S')
+    except ValueError: date=datetime.fromtimestamp(path.stat().st_mtime)
+    static=next((v for s,t,v in data if s=='static' and len(t)),{})
+    vehicle=str(static.get('carModel',['Assetto Corsa'])[0]).encode('ascii','replace')
+    struct.pack_into('<16s16x16s16x64s64s64x64s',header,94,date.strftime('%d/%m/%Y').encode(),
+                     date.strftime('%H:%M:%S').encode(),b'Robot',vehicle,b'Flat Test Ground')
+    with dest.open('xb') as out:
+        out.write(header)
+        out.write(event)
+        for i,(name,u,_,_) in enumerate(channels):
+            pos=out.tell()
+            out.write(record.pack(pos-record.size if i else 0,pos+record.size if i+1<count else 0,
+                       offset+i*4*len(grid),len(grid),12001+i,7,4,hz,0,1,1,0,
+                       name.encode(),('C%05d'%i).encode(),u.encode()))
+        for _,_,v,indices in channels:
+            out.write(v[indices].astype('<f4').tobytes())
+    with side.open('x',encoding='utf-8') as out: json.dump(mapping,out,indent=2)
+
+if __name__=='__main__':
+    path,fmt,hz=Path(sys.argv[1]),sys.argv[2],int(sys.argv[3])
+    if fmt=='mat': mat(path)
+    elif fmt=='ld': ld(path,hz)
+    elif fmt=='mf4':
+        from mdf_export import convert
+        convert(path)
+    else: raise ValueError(fmt)

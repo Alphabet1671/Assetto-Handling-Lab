@@ -1,0 +1,10 @@
+{
+  "initial_speed": 11.0,
+  "start_time": 0.5,
+  "end_time": 4.5,
+  "cycle_length": 2.0,
+  "amplitude": 0.35,
+  "speed_method": "MACHINE",
+  "steering_input": "ROTATION",
+  "step_size": 0.003
+}

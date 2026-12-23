@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.cmd text eol=crlf
+LICENSE text eol=crlf
+assets/** -text whitespace=cr-at-eol
+cm-mode/** -text
+*.kn5 binary
+*.png binary

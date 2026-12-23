@@ -1,0 +1,22 @@
+{
+  "defaults": {
+    "speed_pid": [0.18, 0.085, 0.018],
+    "yaw_pid": [120, 125, 4],
+    "lock_deg": 900, "wheelbase_m": 2.45, "steering_ratio": 15,
+    "throttle_limit": 0.65, "brake_limit": 0.65,
+    "settle_s": 0.75, "speed_tol_kmh": 1.0, "turn_tol": 0.06,
+    "timeout_s": 25, "max_kmh": 90, "max_g": 1.25,
+    "direction": 1
+  },
+  "tests": {
+    "ramp": {"speed_kmh": 40, "amplitude_deg": 40, "rate_deg_s": 15, "duration_s": 3.5},
+    "step": {"speed_kmh": 40, "amplitude_deg": 20, "rise_s": 0.12, "duration_s": 2},
+    "sine": {"speed_kmh": 40, "amplitude_deg": 20, "hz": 0.5, "duration_s": 4},
+    "sweep": {"speed_kmh": 40, "amplitude_deg": 15, "hz": 0.3, "end_hz": 2, "duration_s": 6},
+    "brake_turn": {"speed_kmh": 40, "radius_m": 30, "pedal": 0.25, "rise_s": 0.15, "duration_s": 4},
+    "decel_turn": {"mode": "brake_turn", "speed_kmh": 47.83, "radius_m": 30, "pedal": 0, "decel_mps2": 1.961, "decel_feedforward": 0.085, "settle_s": 1, "stop_kmh": 9, "duration_s": 7},
+    "throttle_turn": {"speed_kmh": 35, "radius_m": 30, "pedal": 0.40, "rise_s": 0.25, "duration_s": 2},
+    "lift_off": {"speed_kmh": 45, "radius_m": 30, "rise_s": 0.10, "duration_s": 3},
+    "skidpad": {"speed_kmh": 30, "radius_m": 30, "accel_mps2": 0.45, "duration_s": 14}
+  }
+}

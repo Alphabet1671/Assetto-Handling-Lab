@@ -1,0 +1,11 @@
+[
+  {"preset":"brake_turn","mu":1.0},
+  {"preset":"sine","mu":0.75},
+  {"preset":"ramp","mu":1.0},
+  {"preset":"throttle_turn","mu":1.0},
+  {"preset":"lift_off","mu":1.0},
+  {"preset":"step","mu":1.0},
+  {"preset":"sweep","mu":1.0},
+  {"preset":"decel_turn","mu":1.0},
+  {"preset":"skidpad","mu":1.0}
+]

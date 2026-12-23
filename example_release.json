@@ -1,0 +1,8 @@
+{
+  "turn_radius": 30.0,
+  "initial_speed": 10.0,
+  "robot": {
+    "column_inertia": 0.08,
+    "column_damping": 1.5
+  }
+}
