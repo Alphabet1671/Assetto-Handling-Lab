@@ -1,6 +1,7 @@
 {
   "Mode": "/Pages/Drive/QuickDrive_Custom.xaml?Id=handling-lab",
   "TrackId": "flat_test_ground",
+  "CarId": "lotus_elise_sc",
   "WeatherId": "4_mid_clear",
   "RealConditions": false,
   "Temperature": 26,

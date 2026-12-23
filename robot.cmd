@@ -3,6 +3,10 @@ setlocal
 cd /d "%~dp0"
 call find-python.cmd
 if errorlevel 1 exit /b 1
+if /i "%~1"=="gui" (
+  "%PY%" -S -B run.py cm
+  exit /b
+)
 if "%~1"=="" (
   "%PY%" -S -B run.py list
   echo.

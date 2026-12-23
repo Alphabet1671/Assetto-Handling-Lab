@@ -46,8 +46,8 @@ class Config:
     hz: float = .5
     end_hz: float = 2
     radius_m: float = 30
-    wheelbase_m: float = 2.45
-    steering_ratio: float = 15
+    wheelbase_m: float | None = None
+    steering_ratio: float | None = None
     pedal: float = .25
     decel_mps2: float = 0
     decel_feedforward: float = 0
@@ -68,6 +68,8 @@ class Config:
             if field.name == "mode":
                 continue
             value = getattr(self, field.name)
+            if value is None and field.name in ('wheelbase_m','steering_ratio'):
+                continue  # Resolved from the loaded vehicle by Simulation.run.
             if field.name.endswith("_pid"):
                 if not isinstance(value, (tuple, list)) or len(value) != 3 or not all(
                         type(x) in (int, float) and isfinite(x) and x >= 0 for x in value):
@@ -156,6 +158,8 @@ class Robot:
         # Only control curvature during entry and the optional skidpad sweep.
         yaw_target = s.speed / c.radius_m
         if turning and (not self.running or c.mode == "skidpad"):
+            if c.wheelbase_m is None or c.steering_ratio is None:
+                raise ValueError('Turn control requires loaded vehicle geometry or explicit overrides')
             feed = degrees(atan(c.wheelbase_m / c.radius_m)) * c.steering_ratio
             desired = self.turn.step(yaw_target, c.direction * s.yaw, dt, feed) if s.speed > 2 else feed
             self.angle += clip(c.direction * desired - self.angle, -120 * dt, 120 * dt)

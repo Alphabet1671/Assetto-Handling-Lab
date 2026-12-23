@@ -27,7 +27,38 @@ DEFAULTS=dict(setup_method='DYNAMIC',static_setup='DYNAMIC',initial_speed=11.,ge
     end_value=2.5,allowed_error3=.05,filter_time=0.,lateral_path_offset=0.,
     speed_control_method='MAINTAIN',acceleration_target=0.,dcd_file='')
 CHOICES={k:('OPEN','MACHINE') for k in ('steer_method','steering_method','long_method','speed_method','trans_method')}
-CHOICES.update({k:('ROTATION',) for k in ('steering_input','steer_input','steering_input1','steering_input2')})
+# Split-grip entry must follow the straight surface boundary. Only the test phase
+# can use an open-loop steering command.
+STEERING_INPUTS=('steering_input','steer_input','steering_input2')
+CHOICES.update({k:('ROTATION','CORNERING_RADIUS') for k in STEERING_INPUTS})
+CHOICES['steering_input1']=('ROTATION',)
+STEERING_SELECTOR={name:key for name,keys in PARAMETERS.items() for key in STEERING_INPUTS if key in keys}
+ANGLE_TARGETS=dict(step_steer='final_steer',sine_steer='amplitude',ramp_steer='ramp',
+                   impulse_steer='maximum_steer',swept_steer='maximum_steer',drift='steer_value',
+                   embankment='steering_function')
+
+# Optional inputs leave the original event dictionaries and saved batches valid.
+OPTIONAL={name:{'trigger_delay','trigger_distance','stop_distance','stop_below','stop_above'}
+          for name in PARAMETERS if name not in UNAVAILABLE and name!='braking_split_mue'}
+OPTIONAL['step_steer'].add('step_shape')
+OPTIONAL['ramp_steer'].add('ramp_limit')
+OPTIONAL['throttle_in_turn'].update(('entry_distance','lat_acc_end','allow_error','settle_time','acceleration'))
+for _event in ('braking_in_turn','braking_in_turn_dyn'):
+    OPTIONAL[_event].update(('start_time','final_brake','step_duration'))
+for _event in ('power_off_cornering','power_off_cornering_dyn','power_off_cornering_clu',
+               'power_off_cornering_clu_dyn','power_off_straight','power_off_straight_clu'):
+    OPTIONAL[_event].update(('pedal_shape','minimum_speed'))
+OPTIONAL['power_off_cornering_eng'].update(('start_time','entry_profile'))
+for _event in ('cornering_steer_release','cornering_steer_release_dyn'):
+    OPTIONAL[_event].add('end_time')
+CHOICES.update(step_shape=('SMOOTH','LINEAR'),pedal_shape=('SMOOTH','LINEAR'),
+               entry_profile=('DIRECT','PROGRESSIVE'))
+
+
+def radius_mode(p):
+    return any(str(p.get(k,'')).upper()=='CORNERING_RADIUS' for k in STEERING_INPUTS)
+
+
 CHOICES.update({k:('RELATIVE','ABSOLUTE') for k in ('steering_mode','speed_mode','steer_mode')})
 CHOICES.update(setup_method=('DYNAMIC','STRAIGHT','SKID_PAD'),static_setup=('DYNAMIC','STRAIGHT'),turn_direction=('LEFT','RIGHT'),
     steering_control_type=('RAMP','CONSTANT'),clutch_control_type=('STEP','CONSTANT'),
@@ -81,8 +112,8 @@ class Program:
     turn_tol:float=.06
     speed_pid:tuple=(.18,.085,.018)
     yaw_pid:tuple=(120.,125.,4.)
-    wheelbase_m:float=2.45
-    steering_ratio:float=15.
+    wheelbase_m:float|None=None
+    steering_ratio:float|None=None
     throttle_limit:float=.65
     brake_limit:float=.65
     feedforward:float=.085
@@ -95,6 +126,7 @@ class Program:
     def __post_init__(self):
         for k in ('duration_s','lock_deg','timeout_s','max_kmh','max_g','settle_s','speed_tol_kmh',
                   'turn_tol','wheelbase_m','steering_ratio','throttle_limit','brake_limit'):
+            if k in ('wheelbase_m','steering_ratio') and getattr(self,k) is None: continue
             if finite(getattr(self,k),k)<=0: raise ValueError(k)
         if self.interpolation not in ('linear','hold'): raise ValueError('interpolation')
         if self.lock_deg>1440 or max(self.throttle_limit,self.brake_limit)>1 or self.settle_s>=self.timeout_s:
@@ -134,15 +166,28 @@ class Program:
         for fmt in exports: export(path.with_suffix('.acbin'),fmt,hz)
         return path,result
 
-def event(name,*,robot=None,path_file=None,split_mu=None,**options):
+def event(name,*,robot=None,path_file=None,split_mu=None,cornering_radius_m=None,**options):
     """Build and validate an event without starting AC. See PARAMETERS for exact DCP keys."""
     if name not in PARAMETERS: raise ValueError('Unknown event '+name)
     if name in UNAVAILABLE: raise NotImplementedError(UNAVAILABLE[name])
     keys=PARAMETERS[name]
-    if options.keys()-set(keys): raise ValueError('Unexpected parameters: '+str(options.keys()-set(keys)))
+    unknown=options.keys()-set(keys)-OPTIONAL.get(name,set())
+    if unknown: raise ValueError('Unexpected parameters: '+str(unknown))
     p={k:DEFAULTS[k] for k in keys if k in DEFAULTS}
     p.update(options)
     curves={}
+    radius=radius_mode(p)
+    if radius and name!='embankment':
+        if finite(cornering_radius_m,'cornering_radius_m')==0:
+            raise ValueError('Cornering radius must be nonzero in metres (+ left, - right)')
+        p['cornering_radius_m']=cornering_radius_m
+        if name=='ramp_steer' and p['end_time']<=p['start_time']:
+            raise ValueError('Radius ramp needs end_time after start_time')
+        # The signed target is absolute. No saved angular offset or amplitude applies.
+        p.pop('initial_steer',None)
+        p.pop(ANGLE_TARGETS.get(name),None)
+    elif cornering_radius_m is not None:
+        raise ValueError('cornering_radius_m requires a scalar CORNERING_RADIUS input')
     if name=='fish_hook':
         if 'initial_steer' not in options: p['initial_steer']=.6
         if 'final_steer' not in options: p['final_steer']=-1.2
@@ -151,7 +196,11 @@ def event(name,*,robot=None,path_file=None,split_mu=None,**options):
     if name=='embankment':
         if 'steering_function' not in p or finite(p.get('rollangle'),'rollangle')<=0:
             raise ValueError('Supply steering_function time/radian pairs and rollangle for the flat-ground input replay')
-        curves['steer_deg']=[(t,math.degrees(v)) for t,v in curve(p.pop('steering_function'),'steering_function')]
+        points=curve(p.pop('steering_function'),'steering_function')
+        if radius:
+            curves['radius_m']=points
+        else:
+            curves['steer_deg']=[(t,math.degrees(v)) for t,v in points]
     if name=='iso_lane_change':
         if 'abort_time' not in options: p['abort_time']=25.
         curves['path']=table(path_file) if path_file else [(0.,0.),(60.,0.),(90.,3.5),(115.,3.5),(140.,0.),(500.,0.)]
@@ -198,6 +247,26 @@ def event(name,*,robot=None,path_file=None,split_mu=None,**options):
             if k in ('cycle_length','duration','settle_time','distance','step_size') and v==0: raise ValueError(k)
             if k in ('initial_throttle','final_throttle','final_brake','brake_final') and not 0<=v<=1: raise ValueError(k)
     if p['step_size']<.003: raise ValueError('AC cannot command faster than 3 ms')
+    for key in ('stop_distance','stop_below','stop_above','ramp_limit'):
+        if key in p and p[key]<=0: raise ValueError(key+' must be positive')
+    if len({'stop_distance','stop_below','stop_above'}&p.keys())>1:
+        raise ValueError('Select one additional stop condition')
+    if 'ramp_limit' in p and radius: raise ValueError('Radius already defines the ramp endpoint')
+    if name.startswith('braking_in_turn') and 'final_brake' in p:
+        if 'step_duration' not in p: raise ValueError('Specify the brake pedal rise time')
+        p.setdefault('start_time',.1 if name.endswith('_dyn') else 1.)
+        p.pop('brake_decel',None)
+    if p.get('trigger_distance') and not p['initial_speed']:
+        raise ValueError('Distance trigger requires a positive entry speed')
+    if name=='throttle_in_turn' and 'allow_error' in p:
+        p.setdefault('lat_acc_end',p['lat_acc'])
+    if name=='throttle_in_turn' and 'acceleration' in p and p['acceleration']<=0:
+        raise ValueError('Select a positive target acceleration')
+    if name=='throttle_in_turn' and 'acceleration' in p:
+        p.pop('final_throttle',None)
+        p.pop('step_duration',None)
+    if radius and p.get('steering_method',p.get('steer_method','OPEN'))!='OPEN':
+        raise ValueError('Cornering radius requires OPEN steering')
     if p.get('setup_method') in ('STRAIGHT','SKID_PAD') and (p['setup_method']=='SKID_PAD')!=('turn_radius' in p):
         raise ValueError('Setup incompatible with maneuver')
     if p.get('initial_frequency',0)>p.get('maximum_frequency',0): raise ValueError('frequency limits')
@@ -205,6 +274,8 @@ def event(name,*,robot=None,path_file=None,split_mu=None,**options):
     if name.startswith('crc_open') and p['gear']=='AUTO': p['gear']='HOLD'
     if name in ('accel_open','brake_open') and p['gear']=='AUTO': p['gear']='HOLD'
     duration=p.get('end_time',p.get('abort_time',p.get('brake_duration',5.)))
+    if (name.startswith('braking_in_turn') or name=='throttle_in_turn') and p.get('start_time',0)>=duration:
+        raise ValueError('Pedal start must precede the end of the test')
     return Program(name,p,duration,curves=curves,split_mu=split_mu,**(robot or {}))
 
 def csv_program(path,*,initial_speed=0.,interpolation='linear',robot=None):
@@ -241,17 +312,43 @@ def run_csv(path,*,simulation=None,observer=None,exports=(),hz=100,**kwargs):
     return csv_program(path,**kwargs).run(simulation,observer,exports=exports,hz=hz)
 
 
-def blend(t,start,duration):
+def blend(t,start,duration,shape='SMOOTH'):
     if t<start: return 0.
     u=min(1.,(t-start)/duration) if duration else 1.
-    return u*u*(3-2*u)
+    return u if shape=='LINEAR' else u*u*(3-2*u)
+
+
+def steering_profile(c):
+    """Resolve no-slip handwheel targets once, using the loaded car's geometry and lock."""
+    if not radius_mode(c.params):
+        return c.params,c.curves
+    if c.wheelbase_m is None or c.steering_ratio is None:
+        raise ValueError('Cornering radius requires loaded vehicle geometry')
+    def angle(radius):
+        radians=c.steering_ratio*math.atan(c.wheelbase_m/radius)
+        if abs(math.degrees(radians))>c.lock_deg/2:
+            raise ValueError(f'Cornering radius {radius:g} m exceeds measured handwheel lock')
+        return radians
+    p=c.params.copy()
+    if c.mode=='embankment':
+        # A zero table entry denotes straight ahead. Interpolate angles, never radii.
+        points=[(t,math.degrees(angle(r)) if r else 0.) for t,r in c.curves['radius_m']]
+        return p,{'steer_deg':points}
+    target=angle(p['cornering_radius_m'])
+    if c.mode=='ramp_steer':
+        target/=c.duration_s-p['start_time']
+    p[ANGLE_TARGETS.get(c.mode,'initial_steer')]=target
+    return p,c.curves
+
 
 def steering(name,p,t):
     """Open-loop angular inputs in radians."""
     u=max(0.,t-p.get('start_time',0.))
     a=p.get('initial_steer',0.)
-    if name=='step_steer': return a+(p['final_steer']-a)*blend(t,p['start_time'],p['duration'])
-    if name=='ramp_steer': return a+u*p['ramp']
+    if name=='step_steer': return a+(p['final_steer']-a)*blend(t,p['start_time'],p['duration'],p.get('step_shape'))
+    if name=='ramp_steer':
+        limit=p.get('ramp_limit',math.inf)
+        return a+clip(u*p['ramp'],-limit,limit)
     if name=='sine_steer': return a+p['amplitude']*math.sin(math.tau*u/p['cycle_length'])
     if name=='impulse_steer': return p['maximum_steer']*math.sin(math.pi*min(u/p['duration'],1.))
     if name=='swept_steer':
@@ -267,7 +364,8 @@ def steering(name,p,t):
 
 class Driver:
     def __init__(self,c):
-        self.c,self.p,self.name=c,c.params,c.mode
+        self.c,self.name=c,c.mode
+        self.p,self.curves=steering_profile(c)
         self.speed=PID(c.speed_pid,-c.brake_limit,c.throttle_limit)
         self.turn=PID(c.yaw_pid,-c.lock_deg/2,c.lock_deg/2)
         self.sign=1 if self.p.get('turn_direction','LEFT')=='LEFT' else -1
@@ -300,7 +398,9 @@ class Driver:
         return self.pedal
 
     def follow_yaw(self,s,dt,yaw,curvature=0.):
-        feed=math.degrees(math.atan(self.c.wheelbase_m*curvature))*self.c.steering_ratio
+        if curvature and (self.c.wheelbase_m is None or self.c.steering_ratio is None):
+            raise ValueError('Curvature control requires loaded vehicle geometry or explicit overrides')
+        feed=math.degrees(math.atan(self.c.wheelbase_m*curvature))*self.c.steering_ratio if curvature else 0.
         target=self.turn.step(yaw,s.yaw,dt,feed) if s.speed>1 else feed
         self.angle+=clip(target-self.angle,-240*dt,240*dt)
         return self.angle
@@ -366,6 +466,9 @@ class Driver:
             self.distance+=s.speed*dt
             if self.t+1e-9>=c.duration_s and (name!='csv' or self.last.t>=c.duration_s):
                 return self.finish('abort_time' if 'abort_time' in p else 'duration')
+            if 'stop_distance' in p and self.distance>=p['stop_distance']: return self.finish('stop_distance')
+            if 'stop_below' in p and s.speed<=p['stop_below']: return self.finish('stop_below')
+            if 'stop_above' in p and s.speed>=p['stop_above']: return self.finish('stop_above')
             if ('minimum_speed' in p and s.speed<=p['minimum_speed'] and self.t>p.get('start_time',0)):
                 return self.finish('minimum_speed')
             if name.startswith('crc_') and s.speed>=p['final_speed']: return self.finish('final_speed')
@@ -384,11 +487,12 @@ class Driver:
             angle=0.
             ready=abs(s.speed-self.goal)<=p.get('allowed_error1',c.speed_tol_kmh/3.6)
             if turning:
-                fraction=min(1.,self.approach/max(p.get('entry_distance',0.),1e-6))
+                distance=0. if p.get('entry_profile')=='DIRECT' else p.get('entry_distance',0.)
+                fraction=min(1.,self.approach/max(distance,1e-6))
                 curvature=self.sign*fraction/p['turn_radius']
                 angle=self.follow_yaw(s,dt,s.speed*curvature,curvature)
                 ready &= fraction==1 and abs(s.yaw-s.speed*curvature)<=c.turn_tol*abs(s.speed*curvature)
-                if 'allow_error' in p:
+                if 'allow_error' in p and p.get('entry_profile')!='DIRECT':
                     ref=p.get('lat_acc_end',p.get('lat_accel_end',p.get('lat_acc')))
                     ready &= abs(self.sign*s.ay*9.81-abs(ref))<=p['allow_error']
             elif split:
@@ -399,7 +503,9 @@ class Driver:
             if type(gear)==int and (s.speed>=self.goal*.7 or self.goal==0):
                 ready &= self.select_gear(gear,car,extra,dt)
             self.stable=self.stable+dt if ready else 0.
-            if self.goal>0 and self.stable<p.get('settle_time',1. if split else c.settle_s):
+            settle=p.get('settle_time',1. if split else c.settle_s) if self.goal>0 else 0.
+            if p.get('entry_profile')=='DIRECT': settle=c.settle_s
+            if self.stable<settle+p.get('trigger_delay',0.) or self.approach<p.get('trigger_distance',0.):
                 pedal=self.follow_speed(s,dt,self.goal)
                 return Demand(angle,max(pedal,0.),max(-pedal,0.),self.goal,'entry',0.,extra)
             self.running=True
@@ -415,7 +521,7 @@ class Driver:
         if t+1e-9>=self.next_sample or t>=c.duration_s:
             self.next_sample=(math.floor((t+1e-9)/p['step_size'])+1)*p['step_size']
             self.values={k:sample(v,t,c.interpolation=='hold' or k in ('gear','drs','kers'))
-                         for k,v in c.curves.items() if k!='path'}
+                         for k,v in self.curves.items() if k!='path'}
             self.open_angle=math.degrees(steering(name,p,t))
             self.sample_time=t
         a=self.values
@@ -438,7 +544,8 @@ class Driver:
             if 'yaw_rad_s' in a or 'curvature_1_m' in a:
                 k=a.get('curvature_1_m',0.)
                 angle=self.follow_yaw(s,dt,a.get('yaw_rad_s',k*s.speed),k)
-        elif p.get('steering_mode',p.get('steer_mode'))=='RELATIVE': angle+=self.entry_angle
+        elif 'cornering_radius_m' not in p and p.get('steering_mode',p.get('steer_mode'))=='RELATIVE':
+            angle+=self.entry_angle
         extra={k:int(a[k]) for k in ('drs','kers') if k in a}
         if 'handbrake' in a: extra['handbrake']=a['handbrake']
         if gear=='HOLD': gear=self.hold
@@ -459,6 +566,13 @@ class Driver:
         elif name.startswith('crc_'):
             accel=p['accel_rate']
             target=min(p['final_speed'],self.goal+accel*ts)
+        elif name=='throttle_in_turn' and 'acceleration' in p:
+            if ts>=p['start_time']:
+                accel=p['acceleration']
+                target=self.goal+accel*(ts-p['start_time'])
+        elif name=='throttle_in_turn' or (name.startswith('braking_in_turn') and 'final_brake' in p):
+            end=p['final_throttle'] if name=='throttle_in_turn' else -p['final_brake']
+            direct=self.entry_pedal+(end-self.entry_pedal)*blend(ts,p['start_time'],p['step_duration'],'LINEAR')
         elif name in ('accel_closed','brake_closed','braking_in_turn','braking_in_turn_dyn','power_off_cornering_eng'):
             start=p.get('start_time',1. if name=='braking_in_turn' else .1)
             if ts>=start:
@@ -469,7 +583,7 @@ class Driver:
         elif name=='brake_open':
             direct=max(0.,self.entry_pedal)*(1-blend(ts,0.,p['start_time']))-p['final_brake']*blend(ts,p['start_time'],p['step_duration'])
         elif name.startswith(('power_off','lift_off')) or split:
-            direct=max(0.,self.entry_pedal)*(1-blend(ts,p.get('throttle_start_time',p.get('throttle_delay')),p['throttle_duration']))
+            direct=max(0.,self.entry_pedal)*(1-blend(ts,p.get('throttle_start_time',p.get('throttle_delay')),p['throttle_duration'],p.get('pedal_shape')))
             if split and ts>=p['brake_start']: direct=-p['brake_final']*blend(ts,p['brake_start'],p['brake_duration'])
         elif name=='drift': direct=clip(p['initial_throttle']+p['throttle_ramp']*max(0.,ts-5),0.,1.)
         elif name in ('fish_hook','embankment'): direct=0.

@@ -14,6 +14,10 @@ from ground import TRACK, read_mu, set_mu
 
 ROOT = Path(__file__).resolve().parent
 BACKUP = ROOT / "session-backup"
+native_practice = None
+native_error = None
+cm_robot = False
+cm_result = None
 
 
 def settings(path):
@@ -122,7 +126,7 @@ def temporary(files):
             (BACKUP/Path(name).with_suffix(".applied")).write_bytes(data)
             (BACKUP/name).write_bytes((CFG/name).read_bytes())
         for name, data in files.items():
-            if name == "controls.ini" and (CFG/name).read_bytes() != data:
+            if (name == "controls.ini" or (cm_robot and name=="assists.ini")) and (CFG/name).read_bytes() != data:
                 replace(CFG/name, data)
         yield
     finally:
@@ -221,6 +225,7 @@ class Simulator:
 
 
 def launch(lock, car, track, layout, on_launch=None, mu=None, *, direct=False, minimal=True, dashboard=False, split_mu=None):
+    global native_error
     import staging
     from locations import CM
     exe = CM
@@ -233,7 +238,10 @@ def launch(lock, car, track, layout, on_launch=None, mu=None, *, direct=False, m
     if direct and (track!=TRACK or layout or not on_launch):
         raise ValueError("CSP control requires offline flat ground practice and a controller")
     files = profile(lock, car, None if direct else controllers(), track, layout)
-    if dashboard:
+    if cm_robot:
+        files['assists.ini']=staging.overrides(CFG/'assists.ini',{'ASSISTS':dict(
+            STABILITY_CONTROL='0',AUTO_BRAKE='0',AUTO_SHIFTER='1',AUTO_CLUTCH='1',AUTO_BLIP='1')})
+    if dashboard or cm_robot:
         from setup_harness import MODE,SUBDIRS,SOURCES,matches
         if not direct or not matches(GAME/SUBDIRS['mode'],'mode',SOURCES['mode']):
             raise RuntimeError("Install the matching mode first with setup.cmd install --mode")
@@ -243,17 +251,26 @@ def launch(lock, car, track, layout, on_launch=None, mu=None, *, direct=False, m
         raise ValueError("--mu only applies to the flat test ground")
     with temporary(files):
         if track == TRACK:
-            if mu is not None:
+            if mu is not None and not cm_robot:
                 set_mu(mu)
-            factor = read_mu()
+            factor = mu if cm_robot and mu is not None else read_mu()
             (BACKUP/"mu.txt").write_text(str(factor))
             print(f"Flat Test Ground 2 km | surface factor {factor:g} | track grip 100%", flush=True)
         if direct:
-            extras=staging.stage(minimal,dashboard,split_mu)
+            extras=staging.stage(minimal,dashboard,split_mu,mu if cm_robot else None)
         print("Requesting offline practice through Content Manager...", flush=True)
-        subprocess.Popen(cm_command(exe, BACKUP/"race.applied"), cwd=exe.parent)
+        if cm_result is not None:
+            import struct
+            cm_result[:]=struct.pack('<iiff',1,int(dashboard),0,0)
+        if native_practice is None:
+            subprocess.Popen(cm_command(exe, BACKUP/"race.applied"), cwd=exe.parent)
+        else:
+            native_error = None
+            native_practice(BACKUP/"race.applied")
         deadline = time.monotonic()+120
         while not (pid := simulator_pid()):
+            if native_error:
+                raise RuntimeError(native_error)
             if time.monotonic() > deadline:
                 raise RuntimeError("Content Manager did not start AC within 120 s. Check its window.")
             time.sleep(.5)
@@ -263,7 +280,13 @@ def launch(lock, car, track, layout, on_launch=None, mu=None, *, direct=False, m
         print("Practice launched through Content Manager.", flush=True)
         try:
             if direct:
-                return on_launch(process,extras)
+                result=on_launch(process,extras)
+                if cm_result is not None and process.poll() is None:
+                    cfg=result[1]['config']
+                    cm_result[8:]=struct.pack('<ff',cfg['wheelbase_m'],cfg['steering_ratio'])
+                    cm_result[:4]=struct.pack('<i',2)
+                    time.sleep(1.2)  # Let CSP publish a custom-mode result before AC exits.
+                return result
             elif on_launch:
                 on_launch(process)
         except (RuntimeError, OSError, ValueError) as exc:

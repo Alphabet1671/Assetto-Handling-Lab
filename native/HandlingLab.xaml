@@ -1,0 +1,145 @@
+<UserControl x:Class="AcManager.Pages.Drive.HandlingLab"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Loaded="PageLoaded" Unloaded="PageUnloaded">
+  <UserControl.Resources>
+    <Style TargetType="RadioButton">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="Tab" BorderThickness="0,0,0,2" BorderBrush="Transparent" Background="Transparent" Padding="2,5,2,6" Opacity=".68">
+              <TextBlock Text="{TemplateBinding Content}" Foreground="{Binding Foreground,RelativeSource={RelativeSource AncestorType=UserControl}}" FontSize="16"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True"><Setter TargetName="Tab" Property="BorderBrush" Value="#FFCE224C"/><Setter TargetName="Tab" Property="Opacity" Value="1"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tab" Property="Opacity" Value="1"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Margin" Value="2,2,2,2"/>
+      <Setter Property="MinHeight" Value="25"/>
+      <Setter Property="Padding" Value="10,3"/>
+    </Style>
+    <Style x:Key="LabelText" TargetType="TextBlock">
+      <Setter Property="Opacity" Value=".72"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Margin" Value="0,5,0,4"/>
+    </Style>
+    <Style x:Key="Section" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="17"/>
+      <Setter Property="Margin" Value="0,9,0,7"/>
+      <Setter Property="FontWeight" Value="Light"/>
+    </Style>
+  </UserControl.Resources>
+  <DockPanel Margin="22,4,18,6">
+    <Border DockPanel.Dock="Bottom" Background="#29000000" Margin="0,8,0,0" Padding="10,6">
+      <DockPanel>
+        <Button x:Name="Stop" DockPanel.Dock="Right" Content="Stop" IsEnabled="False" Click="StopClick" ToolTip="Stop the batch at the next safe opportunity. Hold F9 to abort while driving."/>
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock x:Name="Status" Text="Connecting to driving robot…" TextWrapping="Wrap" MaxHeight="60" />
+          <ProgressBar x:Name="Progress" Height="3" Margin="0,5,12,0" Visibility="Collapsed"/>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+      <TextBlock DockPanel.Dock="Right" Text="FLAT TEST GROUND   /   2 × 2 km     •     OFFLINE" Opacity=".65" FontSize="11" VerticalAlignment="Center"/>
+      <StackPanel Orientation="Horizontal">
+        <RadioButton Content="Test setup" GroupName="LabPage" x:Name="SetupTab" Tag="0" Checked="SwitchTab" Margin="0,2,18,2" FontSize="17"/>
+        <RadioButton Content="Batch" GroupName="LabPage" x:Name="BatchTab" Tag="1" Checked="SwitchTab" Margin="0,2,18,2" FontSize="17"/>
+        <RadioButton Content="Run history" GroupName="LabPage" x:Name="HistoryTab" Tag="2" Checked="SwitchTab" Margin="0,2,18,2" FontSize="17"/>
+      </StackPanel>
+    </DockPanel>
+    <Grid x:Name="Pages" IsEnabled="False">
+      <Grid x:Name="Setup">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="30*" MinWidth="210"/><ColumnDefinition Width="70*"/></Grid.ColumnDefinitions>
+        <DockPanel Margin="0,0,16,0">
+          <TextBlock DockPanel.Dock="Top" Text="Vehicle" Style="{StaticResource Section}"/>
+          <ComboBox x:Name="Cars" DockPanel.Dock="Top" DisplayMemberPath="Value" SelectedValuePath="Key" SelectionChanged="VehicleChanged" IsTextSearchEnabled="True" TextSearch.TextPath="Value" MaxDropDownHeight="330"/>
+          <Button Content="Use Quick Drive car" DockPanel.Dock="Top" Click="UseCar" HorizontalAlignment="Left" Margin="0,5,0,4"/>
+          <Image x:Name="Preview" DockPanel.Dock="Top" Height="100" Stretch="Uniform" Margin="0,3,0,2"/>
+          <TextBlock DockPanel.Dock="Top" Text="Maneuvers" Style="{StaticResource Section}"/>
+          <TextBox DockPanel.Dock="Top" x:Name="Filter" TextChanged="FilterNames" ToolTip="Filter maneuvers by name" Margin="0,0,0,5"/>
+          <ListBox x:Name="Events" DisplayMemberPath="Value" SelectedValuePath="Key" SelectionChanged="EventChanged" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+        </DockPanel>
+        <DockPanel Grid.Column="1">
+          <WrapPanel DockPanel.Dock="Bottom" HorizontalAlignment="Right" Margin="0,6,0,0">
+            <Button Content="Reset" Click="ResetClick"/><Button x:Name="Add" Content="Add to batch" Click="AddClick"/>
+            <Button x:Name="Run" Content="Run test" Click="RunClick" FontWeight="Bold" MinWidth="100" Foreground="#FF9BE671"/>
+          </WrapPanel>
+          <ScrollViewer x:Name="EditorScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="0,0,9,0">
+              <TextBlock x:Name="Title" FontSize="24" FontWeight="Light" TextWrapping="Wrap"/>
+              <TextBlock x:Name="Hint" TextWrapping="Wrap" Opacity=".78" Margin="0,3,0,5"/>
+              <WrapPanel>
+                <StackPanel x:Name="GripBox" Width="132" Margin="0,0,10,0">
+                  <TextBlock Text="Surface factor μ" Style="{StaticResource LabelText}"/><TextBox x:Name="Grip" Text="1"/>
+                </StackPanel>
+                <CheckBox x:Name="Compact" IsChecked="True" Content="960 × 540 window" VerticalAlignment="Bottom" Margin="0,0,14,4"/>
+                <CheckBox x:Name="Dashboard" Content="Dashboard" VerticalAlignment="Bottom" Margin="0,0,0,4"/>
+              </WrapPanel>
+              <StackPanel x:Name="Fields"/>
+              <Expander Header="Robot tuning and limits" Foreground="#FFE1E1E1" Margin="0,12,0,5"><WrapPanel x:Name="Robot"/></Expander>
+              <TextBlock Text="Export after test" Style="{StaticResource Section}"/>
+              <StackPanel x:Name="AutoFormats"/>
+              <TextBlock Text="ACbin, control CSV and summary are saved for every recording." Style="{StaticResource LabelText}" TextWrapping="Wrap"/>
+              <Button Content="Validate and preview" Click="ValidateClick" HorizontalAlignment="Left" Margin="0,8,0,4"/>
+              <TextBlock x:Name="PlotLabel" Opacity=".8"/>
+              <Grid x:Name="PlotBox" Height="95" Visibility="Collapsed" Background="#44000000">
+                <Border Height="1" VerticalAlignment="Center" Background="#46FFFFFF"/>
+                <Viewbox Stretch="Fill" Margin="6"><Canvas Width="500" Height="90"><Polyline x:Name="Wave" Stroke="#74DFD1" StrokeThickness="1.8"/></Canvas></Viewbox>
+              </Grid>
+            </StackPanel>
+          </ScrollViewer>
+        </DockPanel>
+      </Grid>
+      <DockPanel x:Name="Batch" Visibility="Collapsed">
+        <WrapPanel DockPanel.Dock="Top">
+          <Button Content="Add test" Click="NewClick"/><Button Content="Edit" Click="EditClick"/><Button Content="Duplicate" Click="DuplicateClick"/>
+          <Button Content="Move up" Click="UpClick"/><Button Content="Move down" Click="DownClick"/><Button Content="Remove" Click="RemoveClick"/>
+        </WrapPanel>
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+          <Button x:Name="RunBatch" Content="Run batch" DockPanel.Dock="Right" Foreground="#FF9BE671" FontWeight="Bold" MinWidth="110" Click="RunBatchClick"/>
+          <WrapPanel><Button Content="Import JSON…" Click="ImportClick"/><Button Content="Save JSON…" Click="SaveClick"/></WrapPanel>
+        </DockPanel>
+        <TextBlock DockPanel.Dock="Bottom" Text="Every test starts a new practice. A failed test or export stops the queue." Margin="0,8,0,0" Opacity=".75"/>
+        <ListBox x:Name="Queue" Margin="0,8,0,0" MouseDoubleClick="EditClick"/>
+      </DockPanel>
+      <Grid x:Name="History" Visibility="Collapsed">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="42*"/><ColumnDefinition Width="58*"/></Grid.ColumnDefinitions>
+        <DockPanel Margin="0,0,16,0">
+          <WrapPanel DockPanel.Dock="Top"><Button Content="Refresh" Click="RefreshClick"/><Button Content="Runs folder" Click="FolderClick"/><Button Content="Select all" Click="SelectAllClick"/></WrapPanel>
+          <TextBox x:Name="Search" DockPanel.Dock="Top" TextChanged="HistoryFilter" ToolTip="Filter runs by date, car or maneuver" Margin="0,6"/>
+          <TextBlock DockPanel.Dock="Bottom" Text="Ctrl or Shift selects multiple recordings." Style="{StaticResource LabelText}"/>
+          <ListBox x:Name="Runs" SelectionMode="Extended" SelectionChanged="ShowRun"/>
+        </DockPanel>
+        <DockPanel Grid.Column="1">
+          <Button DockPanel.Dock="Bottom" x:Name="Export" FontWeight="Bold" Foreground="#FF9BE671" Content="Export selected" Click="ExportClick" HorizontalAlignment="Right"/>
+          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="0,0,8,0">
+              <TextBlock x:Name="RunTitle" FontSize="22" TextWrapping="Wrap"/>
+              <TextBlock x:Name="RunInfo" Margin="0,6,0,5" TextWrapping="Wrap"/>
+              <TextBlock x:Name="Streams" FontFamily="Consolas" FontSize="12" Margin="0,2,0,6"/>
+              <WrapPanel x:Name="Files"/>
+              <DockPanel Margin="0,8,0,5">
+                <TextBlock Text="Recorded trace" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                <ComboBox x:Name="TraceChannel" SelectionChanged="TraceChanged" SelectedIndex="0" Width="180" HorizontalAlignment="Left">
+                  <ComboBoxItem Content="Speed (km/h)"/><ComboBoxItem Content="Lateral acceleration (g)"/><ComboBoxItem Content="Steer command (°)"/>
+                </ComboBox>
+              </DockPanel>
+              <Grid Background="#44000000" Height="90" x:Name="TraceBox">
+                <Viewbox Stretch="Fill" Margin="6,6,6,19"><Canvas Width="480" Height="70"><Polyline x:Name="Trace" Stroke="#74DFD1" StrokeThickness="1.8"/></Canvas></Viewbox>
+                <TextBlock x:Name="TraceScale" FontSize="11" VerticalAlignment="Bottom" Margin="6,0,0,2" Opacity=".8"/>
+              </Grid>
+              <TextBlock Text="Export formats" Style="{StaticResource Section}"/>
+              <StackPanel x:Name="ManualFormats"/>
+              <TextBlock Text="LD uses previous-sample hold. Its channel map lists omissions. MAT and MDF4 retain the source clocks." Style="{StaticResource LabelText}" TextWrapping="Wrap"/>
+            </StackPanel>
+          </ScrollViewer>
+        </DockPanel>
+      </Grid>
+    </Grid>
+  </DockPanel>
+</UserControl>

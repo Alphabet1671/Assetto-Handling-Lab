@@ -1,5 +1,6 @@
 """Controller and archive regressions. No GUI or simulator launches."""
 from unittest import TestCase
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -18,7 +19,7 @@ class Programs(TestCase):
         self.file=Path(td.name)/'input.csv'
 
     def test_catalog(self):
-        self.assertEqual(len(PARAMETERS),37)
+        self.assertEqual(len(PARAMETERS),38)
         for name in UNAVAILABLE:
             with self.assertRaises(NotImplementedError): event(name)
         self.file.write_text('0,0\n100,1\n200,0\n')
@@ -32,6 +33,8 @@ class Programs(TestCase):
                                        braking_function=zero,gear_function=[(0.,2.),(5.,2.)])}.get(name,{})
                 if name.startswith('cornering_steer_release'):
                     opts=dict(robot=dict(column_inertia=.08,column_damping=1.5))
+                # Synthetic plant has no simulator or CSP car configuration.
+                opts.setdefault('robot',{}).update(wheelbase_m=2.45,steering_ratio=15)
                 c=event(name,**opts)
                 d=Driver(c)
                 car={'look.x':0.,'look.z':-1.,'position.x':0.,'position.z':0.,'gear':3}
@@ -81,6 +84,41 @@ class Programs(TestCase):
              maximum_frequency=2.,maximum_steer=.3),2.125,-.3)]:
             self.assertAlmostEqual(steering(k,event(k,**opts).params,t),result)
         self.assertAlmostEqual(sample([(0,1),(1,2)],.5),1.5)
+
+    def test_radius_waveforms_and_vehicle_lock(self):
+        for mode,t in [('sine_steer',1.5),('step_steer',1.25),('impulse_steer',1.125),
+                       ('swept_steer',2.),('ramp_steer',5.),('drift',5.),('brake_open',0.)]:
+            with self.subTest(mode=mode):
+                extra={'frequency_rate':0.} if mode=='swept_steer' else {}
+                cfg=event(mode,steering_input='CORNERING_RADIUS',cornering_radius_m=-75.,**extra)
+                with self.assertRaisesRegex(ValueError,'geometry'):
+                    Driver(cfg)
+                for wb,ratio in [(2.3,18.5),(2.7,14.)]:
+                    d=Driver(replace(cfg,wheelbase_m=wb,steering_ratio=ratio))
+                    self.assertAlmostEqual(steering(mode,d.p,t),-ratio*math.atan(wb/75))
+                self.assertIsNone(cfg.wheelbase_m)
+                with self.assertRaisesRegex(ValueError,'lock'):
+                    Driver(replace(cfg,wheelbase_m=2.7,steering_ratio=18.,lock_deg=40.))
+        for radius in [0.,None,math.inf,math.nan]:
+            with self.assertRaises(ValueError):
+                event('sine_steer',steering_input='CORNERING_RADIUS',cornering_radius_m=radius)
+        with self.assertRaisesRegex(ValueError,'OPEN'):
+            event('brake_open',steering_method='MACHINE',steering_input='CORNERING_RADIUS',cornering_radius_m=55.)
+        with self.assertRaisesRegex(ValueError,'end_time'):
+            event('ramp_steer',start_time=5.,steering_input='CORNERING_RADIUS',cornering_radius_m=55.)
+
+    def test_radius_is_open_loop_and_signed(self):
+        car={'look.x':0.,'look.z':-1.,'position.x':0.,'position.z':0.,'gear':2}
+        for r in (80.,-80.):
+            d=Driver(event('sine_steer',steering_input='CORNERING_RADIUS',cornering_radius_m=r,
+                           initial_speed=0.,initial_steer=1.,amplitude=3.,start_time=0.,cycle_length=.4,
+                           robot=dict(wheelbase_m=2.4,steering_ratio=15.)))
+            def tick(yaw): return d.update_live(State(4,yaw,0),.1,{'car':car}).steer
+            expected=math.degrees(15*math.atan(2.4/r))
+            self.assertAlmostEqual(tick(0.),0.)
+            self.assertAlmostEqual(tick(-.3),expected)
+            self.assertAlmostEqual(tick(.3),0.)
+            self.assertAlmostEqual(tick(.3),-expected)
 
     def test_invalid_options(self):
         for key,v in [('amplitude',math.inf),('step_size',.001),('cycle_length',0),('steering_input','TORQUE'),

@@ -45,6 +45,22 @@ class DistributionTests(TestCase):
         self.assertEqual(f.read_text(),'local work')
         self.assertFalse(self.track.exists())
 
+    def test_only_upgrade_unchanged_owned_mode(self):
+        self.install()
+        state=json.loads(setup.STATE.read_text())
+        target=self.mode/'manifest.ini'
+        target.write_text('[ABOUT]\nVERSION=old\n')
+        state['owned']['mode']['manifest.ini']=setup.digest(target)
+        (self.mode/'settings.ini').unlink()
+        del state['owned']['mode']['settings.ini']
+        setup.STATE.write_text(json.dumps(state))
+        self.install()
+        self.assertTrue(setup.matches(self.mode,'mode',setup.SOURCES['mode']))
+        target.write_text('user edit')
+        with self.assertRaises(RuntimeError):
+            self.install()
+        self.assertEqual(target.read_text(),'user edit')
+
     def test_preserve_preexisting_track_and_edits(self):
         import shutil
         shutil.copytree(setup.ASSETS,self.track)
@@ -79,6 +95,9 @@ class DistributionTests(TestCase):
         self.assertEqual(len(objects['track']),len(setup.TRACK_FILES)+2)
         self.assertEqual(len(objects['mode']),len(setup.MODE_FILES)+2)
         self.assertIn(release.PREFIX+'/setup.cmd',objects['windows'])
+        for name in ('Handling Lab.cmd','build_native.py','native/HandlingLab.xaml','native/HandlingLab.xaml.cs'):
+            self.assertIn(release.PREFIX+'/'+name,objects['windows'])
+        self.assertFalse(any(k.endswith(('.html','.css','.js')) for k in objects['windows']))
 
     def test_preset(self):
         cfg=json.loads((setup.ROOT/'cm-mode/Handling Lab.cmpreset').read_text())

@@ -11,12 +11,12 @@ import tempfile
 from configparser import ConfigParser
 from locations import ROOT, LOCAL, GAME, DOCUMENTS, CM
 
-VERSION='0.2.1'
+VERSION='0.6.0'
 STATE=ROOT/'install-state.local.json'
 TRACK='flat_test_ground'
 MODE='handling-lab'
 TRACK_FILES='flat_ground.version flat_test_ground.kn5 map.png models.ini data/cameras.ini data/crew.ini data/lighting.ini data/map.ini data/surfaces.ini ui/outline.png ui/preview.png ui/ui_track.json'.split()
-MODE_FILES='manifest.ini description.txt mode.lua'.split()
+MODE_FILES='manifest.ini description.txt mode.lua settings.ini'.split()
 SUBDIRS={'track':Path('content/tracks')/TRACK,'mode':Path('extension/lua/new-modes')/MODE}
 FILES={'track':TRACK_FILES,'mode':MODE_FILES}
 ASSETS=ROOT/'assets'/TRACK
@@ -97,6 +97,17 @@ def install(game,docs,cm,mode):
         if not src.is_dir(): raise RuntimeError('Missing release assets. Extract the entire release ZIP. Developers can rebuild with build_ground.py.')
         expected=hashes(src,k)
         if dst.exists():
+            if k=='mode' and not matches(dst,k,src) and k in state['owned']:
+                previous=state['owned'][k]
+                if (not dst.is_symlink() and set(previous)<=set(MODE_FILES)
+                        and all((dst/n).is_file() and not (dst/n).is_symlink() and digest(dst/n)==v for n,v in previous.items())
+                        and all(not (dst/n).exists() for n in set(MODE_FILES)-set(previous))):
+                    from session import replace
+                    for n in MODE_FILES:
+                        replace(dst/n,(src/n).read_bytes())
+                    state['owned'][k]=expected
+                    write_json(STATE,state)
+                    print('Updated owned mode',dst)
             if not matches(dst,k,src): raise RuntimeError('Different existing content, left untouched: '+str(dst))
             print('Reusing',dst)
         else: pending.append((k,src,dst,expected))
@@ -146,7 +157,8 @@ def main():
     p.add_argument('--game',type=Path,default=GAME)
     p.add_argument('--documents',type=Path,default=DOCUMENTS)
     p.add_argument('--cm',type=Path,default=CM)
-    p.add_argument('--mode',action='store_true',help='Include the optional Handling Lab practice mode')
+    p.add_argument('--mode',action='store_true',help='Include the Handling Lab custom driving mode')
+    p.add_argument('--auto',action='store_true',help='Install the stock CM pre-drive command with the mode')
     args=p.parse_args()
     game,docs,cm=(x.expanduser().resolve() for x in (args.game,args.documents,args.cm))
     if args.action in ('mdf','analysis'):
@@ -157,7 +169,11 @@ def main():
                         'asammdf==8.8.35',*(['scipy','matplotlib'] if args.action=='analysis' else [])],check=True)
         return 0
     ensure_closed()
-    if args.action=='uninstall': return remove(game)
+    from cm_hook import configure
+    if args.action=='uninstall':
+        configure(False)
+        return remove(game)
+    if args.auto: args.mode=True
     print('Handling Lab',VERSION,'\nAC',game,'\nDocuments',docs,'\nContent Manager',cm)
     requirements(game,docs,cm)
     if args.action=='install': install(game,docs,cm,args.mode)
@@ -167,6 +183,7 @@ def main():
         print(k, 'OK' if ok else 'absent or different')
         if not ok and (k=='track' or args.mode): raise RuntimeError('Check installation of '+k)
     with tempfile.NamedTemporaryFile(dir=game/SUBDIRS['track']/'data',prefix='.handling-write-test-'): pass
+    if args.action=='install' and args.auto: configure(True)
     print('Preflight complete. Live simulation has not been started.')
     return 0
 

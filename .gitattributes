@@ -2,6 +2,6 @@
 *.cmd text eol=crlf
 LICENSE text eol=crlf
 assets/** -text whitespace=cr-at-eol
-cm-mode/** -text
+cm-mode/** -text whitespace=cr-at-eol
 *.kn5 binary
 *.png binary

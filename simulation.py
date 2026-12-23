@@ -11,6 +11,23 @@ from robot import Demand, Robot, State
 from session import ROOT, BACKUP, launch,settings,StartupCrash
 from telemetry import Telemetry
 
+GEOMETRY = {'wheelbase_m':'suspensions.ini [BASIC] WHEELBASE',
+            'steering_ratio':'car.ini [CONTROLS] STEER_RATIO'}
+
+def vehicle_config(config,lua,car):
+    """Resolve fresh values for car 0 after validating the practice, without mutating a batch template."""
+    values = {}
+    for key,source in GEOMETRY.items():
+        value=lua.get('vehicle.'+key)
+        if key=='steering_ratio' and isinstance(value,(int,float)):
+            # AC car data can encode steering direction in the sign. Our robot
+            # applies direction separately and expects a positive gain.
+            value=abs(value)
+        if not isinstance(value,(int,float)) or not math.isfinite(value) or value<=0:
+            raise ValueError(f'{car}: unavailable or invalid {source}. Check the car physics data and CSP.')
+        values[key]=value
+    return replace(config,**values),GEOMETRY.copy()
+
 @contextmanager
 def sampling_priority():
     # One step above normal only during the feedback loop. Never real-time priority.
@@ -46,8 +63,9 @@ class Simulation:
                 with Controls() as ctl:
                     wait_ready(live,process,getattr(config,'split_mu',None))
                     ctl.half_lock=live['lua']['car.steerLock']
-                    cfg=replace(config,lock_deg=ctl.half_lock*2)
-                    return record_test(live,process,ctl,cfg,controller,observer)
+                    cfg,sources=vehicle_config(replace(config,lock_deg=ctl.half_lock*2),live['lua'],self.car)
+                    print(f'{self.car} | wheelbase {cfg.wheelbase_m:g} m | steering {cfg.steering_ratio:g}:1',flush=True)
+                    return record_test(live,process,ctl,cfg,controller,observer,sources)
         for attempt in range(2):
             try:
                 return launch(config.lock_deg,self.car,TRACK,'',started,self.mu,direct=True,minimal=self.minimal,
@@ -85,7 +103,7 @@ def wait_ready(live,process,split_mu=None):
         time.sleep(.02)
     raise RuntimeError('No drivable CSP practice. Missing sources: '+str(sorted(missing)))
 
-def record_test(live,process,ctl,cfg,controller,observer):
+def record_test(live,process,ctl,cfg,controller,observer,geometry_sources=None):
     from run import save
     label='decel_turn' if cfg.mode=='brake_turn' and cfg.decel_mps2 else cfg.mode
     path=ROOT/'runs'/(datetime.now().strftime('%Y%m%d_%H%M%S_%f')+'_'+label)
@@ -110,7 +128,7 @@ def record_test(live,process,ctl,cfg,controller,observer):
         live.recorder=None
         streams=recorder.save(path.with_suffix('.acbin'))
         info=settings(GAME/'extension/config/data_manifest.ini')['VERSION']
-        meta=dict(backend='CSP Custom AI v0',csp_version=info['SHADERS_PATCH'],
+        meta=dict(backend='CSP Custom AI v0',geometry_sources=geometry_sources,csp_version=info['SHADERS_PATCH'],
                   csp_build=info['SHADERS_PATCH_BUILD'],streams=streams,archive=path.with_suffix('.acbin').name,
                   measured_grip=live['graphics']['surfaceGrip'],wheel_surface_factors=[
                       live['lua'][w+'.surfaceGrip'] for w in ('FL','FR','RL','RR')],

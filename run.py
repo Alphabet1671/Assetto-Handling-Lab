@@ -8,7 +8,7 @@ import sys
 import ctypes as C
 from ctypes import wintypes
 from datetime import datetime
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from ground import TRACK, HALF_SIZE, read_mu, set_mu
 
 
@@ -136,6 +136,8 @@ def wait_start(launched):
 
 
 def run_live(cfg, now=False, launched=None):
+    # Only the legacy vJoy path lacks the CSP car-data bridge.
+    cfg=replace(cfg,wheelbase_m=cfg.wheelbase_m or 2.45,steering_ratio=cfg.steering_ratio or 15.)
     if not (BACKUP/"cm.pid").exists() or (CFG/"controls.ini").read_bytes() != (BACKUP/"controls.applied").read_bytes():
         raise RuntimeError("Start a robot practice session first")
     if launched is None and str(simulator_pid()) != (BACKUP/"cm.pid").read_text():

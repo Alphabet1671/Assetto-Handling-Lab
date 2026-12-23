@@ -39,7 +39,7 @@ class ControlTests(unittest.TestCase):
             self.assertEqual(b.update(State(0,0,0),.01).gas,0)
 
     def test_settle_and_timeout(self):
-        b=Robot(Config("brake_turn", timeout_s=1))
+        b=Robot(Config("brake_turn", timeout_s=1,wheelbase_m=2.45,steering_ratio=15))
         for _ in range(110):
             b.update(State(50/3.6,-50/3.6/30,0), .01)
         self.assertEqual(b.reason, "entry timeout")
@@ -47,6 +47,7 @@ class ControlTests(unittest.TestCase):
     def test_every_preset(self):
         # A deterministic test plant, not a source of performance results.
         for name, c in presets().items():
+            c=replace(c,wheelbase_m=2.45,steering_ratio=15)
             for direction in (-1, 1):
                 with self.subTest(name=name, direction=direction):
                     b=Robot(replace(c,direction=direction))

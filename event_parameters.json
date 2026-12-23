@@ -35,5 +35,6 @@
   "smart_driver": "setup_method initial_speed gear end_time step_size task driver_road_file max_driving_acceleration max_braking_acceleration max_lht_acceleration max_rht_acceleration",
   "step_steer": "setup_method initial_speed gear end_time step_size steering_input start_time initial_steer duration final_steer speed_method speed_mode",
   "swept_steer": "setup_method initial_speed gear end_time step_size steering_input start_time initial_steer maximum_steer initial_frequency frequency_rate maximum_frequency speed_method speed_mode",
+  "throttle_in_turn": "setup_method initial_speed gear turn_radius lat_acc turn_direction step_size steering_method start_time step_duration final_throttle end_time minimum_speed",
   "vtd_adams": "setup_method initial_speed gear end_time step_size steering_function throttle_function braking_function gear_function"
 }

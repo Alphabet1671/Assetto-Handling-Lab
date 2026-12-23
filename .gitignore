@@ -9,6 +9,8 @@ build/
 machine.local.json
 python.local
 install-state.local.json
+queue.local.json
+queue.local.json.tmp
 dist/
 adams_brake_in_turn_reference.json
 *.acbin

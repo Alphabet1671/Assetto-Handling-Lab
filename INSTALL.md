@@ -1,63 +1,46 @@
-# Install Handling Lab 0.2.1
+# Install Handling Lab on Windows
 
-## Pick a download
+Use the **windows.zip** asset from the [latest release](https://github.com/Alphabet1671/Assetto-Handling-Lab/releases/latest) for automation. It contains the track, the custom driving mode, the controller and the setup scripts. The separate **track.zip** and **mode.zip** assets are for Content Manager content installation. Dragging those ZIPs into CM installs content only. Automatic runs also need the local Python files and the pre-drive command.
 
-| Download | Use | Installation |
-| --- | --- | --- |
-| Windows ZIP | Automated tests, telemetry, source, flat ground and optional dashboard | Extract to a writable folder and keep it. Run setup.cmd. |
-| Track ZIP | Flat Test Ground 2 km for manual practice | Drag the track ZIP onto Content Manager, review the proposed track and install it. Alternatively extract its content folder into the AC root. |
-| Mode ZIP | Manual Handling Lab dashboard for someone who already has the track | Close AC and copy the included extension folder into the AC root. Check for existing files before merging. |
+## Prepare the simulator
 
-The full ZIP already includes both add-ons. Use **only the track ZIP** for drag-and-drop track installation. The other ZIPs have different destinations. The mode ZIP contains no Windows programs. If you install both manual add-ons this way you do not need Python.
+- Use 64-bit Windows, Steam, Assetto Corsa and **Content Manager.exe**. Install CSP through Content Manager. The tested combination is AC 1.16.4, CM 0.8.2895.40668 and CSP 0.3.1 build 4302.
+- Start a normal offline practice through CM once to initialize the saved settings. Exit the simulator and close CM completely.
+- Install 64-bit Python 3.11 or newer with the Python launcher. The controller uses the standard library. The optional analysis environment needs pip, venv and compatible package wheels.
+- Your account needs write access to the extracted folder, the AC content and app directories and the Assetto Corsa configuration folder in Documents.
 
-## Requirements
+## Connect the mode to the controller
 
-- Original 64-bit Assetto Corsa for Windows, installed through Steam. Use offline single-car practice. This package targets AC 1.16.4. Competizione and EVO have different interfaces.
-- [Content Manager](https://acstuff.club/app/) and [Custom Shaders Patch](https://acstuff.club/patch/). In Content Manager, open Settings → Custom Shaders Patch → About & Updates. Install and activate CSP. The tested combination is CM 0.8.2895.40668 and CSP 0.3.1 build 4302. Matching the tested build is recommended. Other versions can change the data layouts or Lua SDK.
-- Sign in to Steam, run one ordinary practice **through Content Manager**, then exit the simulator. This creates the personal AC configuration. For automation, set automatic braking and stability control to zero in CM. The example car is the Lotus Elise SC. Keep the car, tires, setup and other assists consistent.
-- For automation install [64-bit Python for Windows](https://www.python.org/downloads/windows/) with the launcher or a working python.exe. Python 3.11 and 3.12 were used in development. Setup and recording use only the standard library. No game binaries, third-party drivers, runtime environments or car files are supplied.
-- The current Windows account needs write access to this extracted folder, the game's track and app folders and the AC settings under Documents. Use a writable Steam library. No permanent service or registry edits are required.
+1. Extract the **entire** Windows ZIP. Keep the extracted folder in a permanent location such as `D:\HandlingLab`. Avoid shell characters such as `&`, `%` and `!` in the path.
+2. Double-click `setup.cmd`. This runs `setup.cmd install --auto`. It checks the installed SDKs, installs or verifies both content folders, saves detected paths and connects CM's pre-drive command to `cm_start.cmd`.
+3. For automatic LD, MAT and MF4 exports, open Command Prompt in this folder and run `setup.cmd analysis`. This downloads analysis packages into the local `.mdf-env`. Recording and CSV export work without this step.
+4. Run `setup.cmd doctor --mode` to check the content and paths. Open `Handling Lab.cmd` or run `robot.cmd gui` and follow the [first test](README.md#try-a-sine-steer). The doctor check itself does not launch a practice.
 
-## Install on Windows
+### Specify paths manually
 
-1. Extract the entire Windows ZIP outside the game and outside any previous version. A folder such as **Documents\\Handling Lab** works. Keep the layout intact. Binary assets must be extracted as well.
-2. Close the simulator. Double-click **setup.cmd** to install both the flat track and the optional dashboard. To omit the dashboard, use **.\\setup.cmd install** from PowerShell instead. Setup detects Steam libraries, Windows Documents and common Content Manager locations. It checks the SDK and write access before copying game content. It will reuse matching folders without taking ownership. It stops on different content.
-3. Restart Content Manager if it was open. Run **.\\setup.cmd doctor --mode** or omit **--mode** for track-only setup. The checks create temporary write probes but do not launch AC.
-4. For a manual test choose **Drive → Handling Lab** and **Flat Test Ground 2 km**, then set Optimal grip. The current car remains under your control. For automatic testing, run the commands below from the extracted folder.
+If detection fails, run the following in Command Prompt from the extracted folder. Replace the three paths with your own. The Documents path must contain the game's `cfg` directory.
 
-```powershell
-.\robot.cmd list
-.\robot.cmd auto ramp --mu 1
-.\robot.cmd auto sine --dashboard
+```bat
+setup.cmd install --auto --game "D:\SteamLibrary\steamapps\common\assettocorsa" --documents "%USERPROFILE%\Documents\Assetto Corsa" --cm "D:\Tools\Content Manager.exe"
 ```
 
-A successful automatic run closes its own practice. Check the newest JSON for **outcome = complete**, four matching surface factors, **max_gap_ms** and **test_packets_missed**. See [README.md](README.md) for API examples, batch jobs and channel interpretation.
+The installer stores these paths in `machine.local.json`. Environment variables `AC_GAME_DIR`, `AC_DOCUMENTS` and `AC_CONTENT_MANAGER` override them. To pick a specific Python interpreter, put its full executable path on the first line of `python.local` without quotes, or set `AC_ROBOT_PYTHON`.
 
-## Custom paths
+### What setup changes
 
-Pass the game folder that contains acs.exe, the user folder that contains cfg and the executable path. Supply only overrides you need. The example paths are placeholders.
+| Location | Purpose |
+| --- | --- |
+| `content/tracks/flat_test_ground` under AC | Flat Test Ground 2 km and the starting surface factor |
+| `extension/lua/new-modes/handling-lab` under AC | Quick Drive settings, mode script and manifest |
+| `%LOCALAPPDATA%\AcTools Content Manager\Values.data` | CM pre-drive command. Setup keeps a first backup alongside it as `Values.before-handling-lab.data`. |
+| `install-state.local.json` beside setup | Hashes of files installed by this copy, used for updates and removal |
 
-```powershell
-$env:AC_ROBOT_PYTHON = 'D:\Tools\Python312\python.exe'
-.\setup.cmd install --mode --game 'D:\SteamLibrary\steamapps\common\assettocorsa' --documents 'D:\My Documents\Assetto Corsa' --cm 'D:\Tools\Content Manager.exe'
-```
+To install only the ground, use `setup.cmd install`. To add the mode without changing CM preferences, use `setup.cmd install --mode`. An existing unrelated pre-drive command stops automatic configuration. See [pre-drive conflicts](CM_MODE.md#pre-drive-conflicts).
 
-Paths are saved in **machine.local.json**. The environment variables **AC_GAME_DIR**, **AC_DOCUMENTS** and **AC_CONTENT_MANAGER** take priority when set. Clear stale overrides before running. To keep a Python override across sessions, put the absolute executable path alone without quotes in **python.local** using a plain text editor. Both files stay local.
+## Update or remove
 
-## Optional analysis tools
+Close AC and CM. For an in-place update, back up the existing folder, then copy the new Windows package contents into that folder. Keep the local state files and recordings. Rerun `setup.cmd install --auto` and check the selected maneuver and units before pressing Go. Setup can update an unchanged mode that it previously installed. It leaves conflicting content in place. Back up and resolve any reported differences before retrying.
 
-Run **.\setup.cmd analysis** once for MDF4, MATLAB, MoTeC LD and Matplotlib. This downloads binary packages into **.mdf-env** inside the extracted project. Use [the analysis guide](PROGRAMS.md) to convert a recorded test. Run **.\.mdf-env\Scripts\python.exe -B -m unittest -q** to include optional format tests.
+To remove the integration, run `setup.cmd uninstall` from the folder that installed it. This removes its own pre-drive command and unchanged content it owns. Pre-existing content, modified folders, recordings and external programs are preserved. Uninstall before moving the folder so CM does not retain a command pointing to the old location.
 
-Run **.\\setup.cmd mdf** with internet access. This creates **.mdf-env** inside the package and downloads asammdf 8.8.35 and dependencies via pip. Python 3.12 x64 was tested for MDF. If a binary wheel is unavailable, choose a compatible Python interpreter for this step. Recording, ZIP reading and CSV export work without it.
-
-## What changes and how to remove it
-
-The installer copies only the bundled track under **content/tracks/flat_test_ground** and optionally the mode under **extension/lua/new-modes/handling-lab**. It records hashes of newly installed files in **install-state.local.json**. The portable program stays where you extracted it. Setup does not modify Content Manager or CSP binaries. Extended track permissions, temporary video settings and both telemetry apps apply during an automated practice. The grip multiplier persists until you change it. Close AC before changing it.
-
-- **Interrupted test** — Close AC, preserve the whole package and run **.\\robot.cmd restore** from that same folder. Do this before another run, upgrade or removal. If a file changed independently, inspect the saved originals and the reported file before reconciling. Never overwrite a live session. If a CSP crash prompt appears, decide yourself whether to send its diagnostic report and dismiss it.
-- **Removal** — Close AC and run **.\\setup.cmd uninstall** from the original folder. It removes only matching content that this installer created. Changed files, extra files and reused folders are retained. A changed grip counts as an edit. If desired, reset it to the distributed 1.00 before uninstalling. Manual ZIP installs remain user-managed. Back up results and presets before discarding the portable folder.
-- **Upgrade** — Restore any interrupted session first. Keep custom presets and results. Run the previous version's uninstaller, extract the new version separately and repeat setup. Do not combine old and new ownership records.
-- **Mode missing** — Confirm the path ends in **new-modes/handling-lab/manifest.ini** with **mode.lua** beside it. Check that CSP is enabled and restart CM. The automated runner also works without the mode if you omit **--dashboard**.
-- **No CSP telemetry** — Check that your installed build provides the CSP Lua SDK, Custom AI and the AC Python API. Rerun doctor. If AC fails during startup, check the local CSP and AC logs. A compact window is still required. Leave the Windows desktop available and avoid concurrent tests or heavy workloads.
-- **Unrecognized Content Manager** — Use the standard filename **Content Manager.exe** and specify its path explicitly. Launching through the stock launcher is unsupported.
-- **Privacy** — Recordings, conversions and metadata can contain player names. Histories, configuration snapshots and crash reports can contain paths or account information. Review any diagnostics you share.
+If setup reports an unfinished session, follow the [recovery steps](STUDIO.md#recover-an-interrupted-run) first.

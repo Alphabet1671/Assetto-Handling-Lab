@@ -99,7 +99,7 @@ def video_normalization(expected,current,before):
     except (KeyError,ValueError): return False
     return a==b
 
-def stage(minimal=True,dashboard=False,split_mu=None):
+def stage(minimal=True,dashboard=False,split_mu=None,temporary_mu=None):
     if not (GAME/'dwrite.dll').is_file():
         raise RuntimeError('Install Custom Shaders Patch through Content Manager')
     layout,lua=lua_exporter()
@@ -109,6 +109,10 @@ def stage(minimal=True,dashboard=False,split_mu=None):
         raise RuntimeError('Check the installed flat ground WAV_PITCH')
     if split_mu:
         model,surface=split_ground(GROUND_MODEL.read_bytes(),*split_mu)
+    elif temporary_mu is not None:
+        from ground import read_mu
+        read_mu()
+        surface=surface_text(temporary_mu).encode('ascii')
     surface=surface.replace(b'WAV_PITCH=0',b'WAV_PITCH=extended-0')
     surface+=b'\r\n[_EXTRA_PERMISSIONS]\r\nALLOW_CUSTOM_AI_MANIPULATION=1\r\n'
     toggle=str(int(minimal))

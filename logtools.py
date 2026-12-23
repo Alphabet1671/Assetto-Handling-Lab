@@ -71,7 +71,7 @@ def unit(name):
     if '.localAngularVelocity.' in name: return 'rad/s'
     if '.position.' in name or '.contactPoint.' in name: return 'm'
     return {'speedKmh':'km/h','speedMs':'m/s','rpm':'rpm','slipAngleDeg':'deg',
-            'suspensionTravel':'m','steerLock':'deg','mass':'kg','cgHeight':'m',
+            'suspensionTravel':'m','steerLock':'deg','mass':'kg','cgHeight':'m','wheelbase_m':'m',
             'tyreRadius':'m','tyreLoadedRadius':'m','camberRad':'rad','airDensity':'kg/m3'}.get(token,'')
 
 def mat(path):

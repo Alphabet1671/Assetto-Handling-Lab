@@ -4,7 +4,7 @@ from interface import GAME
 from channels import Layout, WHEELS
 
 SDK = GAME/'extension/internal/lua-sdk/ac_apps/lib.lua'
-LUA_NAME='ACRobot.Lua.v1'
+LUA_NAME='ACRobot.Lua.v2'
 PY_NAME='ACRobot.Python.v1'
 MANIFEST="""[ABOUT]
 NAME=Handling robot data
@@ -55,6 +55,8 @@ def lua_exporter():
                     emit(path+'.'+str(j+first),'get(%s,%d,%d)'%(expr,j+first,first))
             else: emit(path,expr)
     fields('StateCar','c','car')
+    emit('vehicle.wheelbase_m','wheelbase')
+    emit('vehicle.steering_ratio','steeringRatio')
     for i,w in enumerate(WHEELS):
         fields('StateWheel','c.wheels[%d]'%i,w)
         for what in ('Suspension','Damper'):
@@ -106,6 +108,15 @@ local function copyArray(a,offset,cap)
 end
 local warned = false
 local startupFrames = 0
+local wheelbase, steeringRatio
+local function carParameter(filename, section, key)
+  local ok, value = pcall(function()
+    return ac.INIConfig.carData(0, filename):get(section, key, 0)
+  end)
+  ac.log('Handling Lab vehicle ' .. key .. ' = ' .. tostring(value))
+  if ok and value ~= 0 then return value end
+  return nan
+end
 local function sample(s,c,p)
 %s
 end
@@ -113,6 +124,8 @@ function script.update(dt)
   local s = ac.getSim()
   if s.isOnlineRace or ac.getTrackID() ~= 'flat_test_ground' then return end
   if out == nil then
+    wheelbase = carParameter('suspensions.ini', 'BASIC', 'WHEELBASE')
+    steeringRatio = carParameter('car.ini', 'CONTROLS', 'STEER_RATIO')
     out = ac.writeMemoryMappedFile('%s', 'int seq; float v[%d];')
     for i=0,%d do out.v[i]=nan end
   end

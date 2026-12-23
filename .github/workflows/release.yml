@@ -12,6 +12,8 @@ jobs:
   release:
     runs-on: windows-latest
     timeout-minutes: 10
+    env:
+      PYTHONUTF8: '1'
     defaults:
       run:
         shell: bash
@@ -31,7 +33,7 @@ jobs:
         working-directory: source
         run: |
           set -euo pipefail
-          python -B -m unittest -v test_distribution test_programs test_exports.StartupTests 2>&1 | tee ../tests.log || {
+          python -B -m unittest -v test_distribution test_cm_mode test_studio test_programs test_exports.StartupTests 2>&1 | tee ../tests.log || {
             grep -E '^(FAIL|ERROR|[A-Za-z]+Error:)' ../tests.log | while read -r line; do echo "::error::$line"; done
             exit 1
           }

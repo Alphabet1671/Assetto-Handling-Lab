@@ -1,18 +1,22 @@
-Handling Lab runs offline vehicle handling tests in Assetto Corsa through Content Manager and Custom Shaders Patch. It includes a Python driving robot, CSV input playback and a 2 km square test ground with adjustable grip.
+## Handling Lab 0.6.0 for Content Manager
 
-### Choose a download
+Configure and run offline handling tests in **Quick Drive → Handling Lab** using the installed Content Manager. The Python controller starts when you press **Go** for an automated plan.
 
-- **Windows ZIP** includes the robot, source, documentation, setup scripts, track and optional dashboard. Extract the full ZIP to a writable folder. Read INSTALL.md and run setup.cmd.
-- **Track ZIP** installs just the Flat Test Ground. Drop this ZIP into Content Manager for manual practice.
-- **Mode ZIP** adds the manual dashboard to a system that already has the track. Close the simulator and merge the extension folder into the game directory.
-- **SHA256SUMS.txt** lists the checksums for all three ZIPs.
+### What you can run
 
-[Installation instructions](https://github.com/Alphabet1671/Assetto-Handling-Lab/blob/v0.2.1/INSTALL.md) · [Robot API and telemetry guide](https://github.com/Alphabet1671/Assetto-Handling-Lab/blob/v0.2.1/PROGRAMS.md)
+- Choose among 22 maneuver entries. Configure direct or progressive turn entry, pedal or target control, steering waveforms, triggers and stop conditions within the relevant test.
+- Enter speeds in km/h and steering wheel rotation in degrees, or use a geometric cornering radius. The loaded car supplies the wheelbase and steering ratio.
+- Queue JSON batches, replay CSV inputs and vary road friction on Flat Test Ground 2 km.
+- Keep the compressed multi-stream recording and select MoTeC LD, MATLAB MAT, MDF 4 or per-stream CSV exports in CM.
 
-### Compatibility
+### Install
 
-Tested with the Lotus Elise SC on AC 1.16.4, Content Manager 0.8.2895.40668 and CSP 0.3.1 build 4302. Automatic runs require 64-bit Windows Python 3.11 or newer, a signed-in Steam session and an interactive desktop. Expect occasional missed samples and possible CSP startup failures. Review the run summary before using results.
+Download **Handling-Lab-0.6.0-windows.zip** for the complete system. Extract it into a permanent writable folder. Close AC and CM, run `setup.cmd`, then open `Handling Lab.cmd`. Run `setup.cmd analysis` before requesting LD, MAT or MF4 exports.
 
-The event guide identifies limitations of each Adams/Car-style procedure. The MoTeC LD exporter is experimental. Independent reader tests passed, but opening the files in i2 remains unverified. The full recordings support compressed MDF4 and MATLAB exports.
+The separate **track.zip** and **mode.zip** downloads install individual content components through CM. Automation requires the Windows package and its pre-drive setup. Use **SHA256SUMS.txt** to verify the three ZIPs.
 
-Distributed under GNU GPL version 2 only. The simulator, cars, launcher and CSP are separate downloads.
+### Operating limits
+
+Use offline single-car practice on a Windows desktop with Steam, AC, CM, CSP and 64-bit Python 3.11 or newer. The simulator renders a window. The small-window setting uses 960 × 540. Only exposed physics fields are recorded. Inspect packet gaps before comparing runs. LD export is experimental and resamples numeric data onto a fixed clock.
+
+[Installation](https://github.com/Alphabet1671/Assetto-Handling-Lab/blob/v0.6.0/INSTALL.md) · [Maneuvers and batches](https://github.com/Alphabet1671/Assetto-Handling-Lab/blob/v0.6.0/CM_MODE.md) · [Python and CLI](https://github.com/Alphabet1671/Assetto-Handling-Lab/blob/v0.6.0/PROGRAMS.md) · [Recording guide](https://github.com/Alphabet1671/Assetto-Handling-Lab/blob/v0.6.0/STUDIO.md)

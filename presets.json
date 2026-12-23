@@ -2,7 +2,7 @@
   "defaults": {
     "speed_pid": [0.18, 0.085, 0.018],
     "yaw_pid": [120, 125, 4],
-    "lock_deg": 900, "wheelbase_m": 2.45, "steering_ratio": 15,
+    "lock_deg": 900,
     "throttle_limit": 0.65, "brake_limit": 0.65,
     "settle_s": 0.75, "speed_tol_kmh": 1.0, "turn_tol": 0.06,
     "timeout_s": 25, "max_kmh": 90, "max_g": 1.25,

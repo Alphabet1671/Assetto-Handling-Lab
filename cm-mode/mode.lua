@@ -1,4 +1,4 @@
--- A read-only custom practice mode. No steering or pedal override.
+-- The Python worker owns controls. This mode displays telemetry and reports completion.
 local ink = rgbm(0.024, 0.060, 0.090, 0.94)
 local paper = rgbm(0.94, 0.97, 1, 1)
 local quiet = rgbm(0.58, 0.72, 0.79, 1)
@@ -6,6 +6,7 @@ local grid = rgbm(0.22, 0.36, 0.44, 1)
 local cyan = rgbm(0.32, 0.88, 0.89, 1)
 local amber = rgbm(1, 0.70, 0.22, 1)
 local active = false
+local result, reported, checked = nil, false, false
 local peak, logged = 0, false
 local function label(x, y, text, size, color)
   ui.dwriteDrawText(text, size, vec2(x, y), color)
@@ -15,13 +16,24 @@ function script.update(dt)
   local sim = ac.getSim()
   active = not sim.isOnlineRace and not sim.isInMainMenu and ac.getTrackID() == 'flat_test_ground'
   if not active then peak = 0 return end
+  if not checked then
+    checked = true
+    local ok, data = pcall(ac.readMemoryMappedFile, 'ACRobot.CM.Result.v2', 'int state; int hud; float wheelbase; float ratio;')
+    if ok then result = data end
+  end
+  if result ~= nil and result.state == 2 and not reported then
+    reported = true
+    local message = string.format('Maneuver complete. Wheelbase %.3f m, steering ratio %.4g:1. Recording saved in Handling Lab / runs.', result.wheelbase, result.ratio)
+    local accepted = ac.endSession(message, true, { cancelled = false, summary = 'Test complete', message = message })
+    ac.log('Handling Lab result accepted: ' .. tostring(accepted))
+  end
   local car = ac.getCar(0)
   if car.speedKmh < 1 then peak = 0
   elseif car.speedKmh > 5 then peak = math.max(peak, math.abs(car.acceleration.x)) end
 end
 
 function script.drawUI()
-  if not active then return end
+  if not active or (result ~= nil and result.state > 0 and result.hud == 0) then return end
   local c = ac.getCar(0)
   local ay, ax = c.acceleration.x, c.acceleration.z
   local remaining = 1000 - math.max(math.abs(c.position.x), math.abs(c.position.z))
