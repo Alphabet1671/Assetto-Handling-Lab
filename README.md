@@ -4,6 +4,8 @@ Run repeatable vehicle handling tests from **Content Manager → Quick Drive**. 
 
 [Download the Windows package](https://github.com/Alphabet1671/Assetto-Handling-Lab/releases/latest) · [Installation](INSTALL.md) · [Maneuver guide](CM_MODE.md) · [Python and CLI](PROGRAMS.md) · [Recordings and troubleshooting](STUDIO.md)
 
+For Python automation, follow the [run guide](PROGRAMS.md), find the [event ID](API_REFERENCE.md#event-ids) and copy one set of [validated inputs](api_examples.json). The guide shows how to check a plan without launching AC.
+
 ## Try a sine steer
 
 1. Extract the **windows.zip** release asset to a permanent, writable folder. With Assetto Corsa and Content Manager closed, run `setup.cmd`. For MoTeC, MATLAB or MDF exports, also run `setup.cmd analysis`.

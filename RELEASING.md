@@ -14,9 +14,11 @@ The release contains three Windows-compatible ZIPs built by [build_release.py](b
 Use 64-bit Windows Python 3.11 or later. Run the following in Command Prompt.
 
 ```bat
-python -B -m unittest -v test_distribution test_cm_mode test_studio test_programs test_exports.StartupTests
+python -B -m unittest -v test_distribution test_cm_mode test_studio test_programs test_api_docs test_exports.StartupTests
 python -B build_release.py
 ```
+
+The documentation tests construct every catalog entry, exercise the Python snippets with a simulated run result and check the local links in the guides. They never launch a practice.
 
 The builder reopens each archive, checks its members and rejects machine-local paths. It expects the stock ground to have a 1.0 surface factor. Use `python -B build_release.py --rebuild-track` with Pillow for a temporary generator build. To exercise the optional scientific exporters on a configured development machine, run `setup.cmd analysis` and then `.mdf-env\Scripts\python.exe -B -m unittest discover -v`.
 

@@ -1,12 +1,148 @@
-# Automate a handling test
+# Plan and run handling tests with Python
 
-Run commands from the extracted Windows package in Command Prompt. Complete [setup](INSTALL.md) first. Every live route opens an offline practice through Content Manager. Use `--check` to validate an event or CSV without driving. A check cannot verify the loaded car's steering lock, CSP telemetry or achievable entry conditions.
+Use this guide from the **Handling Lab package root** on 64-bit Windows with Python 3.11+. The Python API launches each live practice through **Content Manager** on **Flat Test Ground 2 km**. If CM is unavailable, report the problem. Never launch AC directly.
+
+[Pick a maneuver](API_REFERENCE.md#event-ids) · [Copy validated inputs](api_examples.json) · [Look up parameters](API_REFERENCE.md#parameter-lookup) · [Inspect recordings](STUDIO.md)
+
+## 1. Translate the request
+
+| User asks for | Python input |
+| --- | --- |
+| Vehicle, road grip, small window, dashboard | `Simulation(car="lotus_elise_sc", mu=1.0, minimal=True, dashboard=False)` |
+| Test, steering, pedal, speed, timing | `event("sine_steer", ...)` or `csv_program("inputs.csv", ...)` |
+| PID gains, entry tolerances, limits | `robot={...}` inside the constructor |
+| Live observation, exports, LD sample rate | `program.run(sim, observer=fn, exports=("ld", "mat"), hz=100)` |
+
+Convert **km/h ÷ 3.6 → m/s** and **degrees → radians** with `math.radians`. Steering rate uses rad/s. Time is seconds, length metres, acceleration m/s², pedal commands fractions from 0 to 1. Explicit unit suffixes and CSV headers take precedence. A positive handwheel angle turns left.
+
+An explicit `Simulation(mu=...)` changes the ground's saved friction factor on a live run. Use `mu=None` to keep the current value or for [split grip](API_REFERENCE.md#split-conditions).
+
+Choose the exact Python ID from the [event table](API_REFERENCE.md#event-ids). Use the installed **car folder ID**. For example, use `lotus_elise_sc` for the Lotus Elise SC. Record any assumed speed, amplitude, direction, grip, repetitions and stop criteria. The simulator reads wheelbase, steering ratio and lock at load time.
+
+## 2. Build the plan offline
+
+The following example requests 36 km/h, ±15° steering at 0.5 Hz, two cycles, a one-second lead-in and speed feedback. Save this block as `plan.py` beside `robot.cmd` and run `python -B plan.py`. This block only validates the plan.
+
+```python
+import math
+from programs import event
+from simulation import Simulation
+
+sim = Simulation(car="lotus_elise_sc", mu=1.0, minimal=True)
+period = 1 / 0.5
+test = event(
+    "sine_steer",
+    initial_speed=36 / 3.6,
+    amplitude=math.radians(15),
+    cycle_length=period,
+    start_time=1.0,
+    end_time=1.0 + 2 * period,
+    speed_method="MACHINE",
+)
+print(test.mode, test.duration_s, test.params)
+```
+
+The test clock begins after entry. Here `end_time=5` includes the lead-in and excludes the approach and stop. Inspect `test.params`, `test.curves`, `test.split_mu` and `test.duration_s` before running. Construction checks arguments. Vehicle data, available grip, achievable entry and telemetry require a live practice.
+
+## 3. Run and verify
+
+Complete [setup](INSTALL.md) once. With AC closed, use `robot.cmd channels` to check SDK layouts and `setup.cmd doctor` to check the installation. Steam and an interactive desktop are required. Runs share simulator settings and must execute **one at a time**. Hold **F9** to abort.
+
+**Live Python** — append this block to `plan.py`. Each execution of `python -B plan.py` now starts a fresh practice.
+
+```python
+summary, result = test.run(sim)
+archive = summary.with_suffix(".acbin")
+print(summary, result["outcome"], result.get("event_end"))
+print({k: result.get(k) for k in (
+    "entry_kmh", "test_samples", "test_packets_missed", "max_gap_ms", "speed_rmse_kmh"
+)})
+if result["outcome"] != "complete" or result.get("event_end") != "duration":
+    raise RuntimeError(f"Unexpected end of sine steer. Check {summary}")
+if not result.get("test_samples") or not archive.is_file():
+    raise RuntimeError("Run has no usable test window")
+```
+
+Check the requested **end condition**, actual entry speed, packet gaps and per-stream missed counts before calling a test successful. A distance or speed stop can finish early with `outcome="complete"`. A failed run can raise an exception before the tuple is returned. See [failure handling](API_REFERENCE.md#results-and-failures).
+
+Report the car, test ID, requested and achieved conditions, end reason, timing quality and paths to the files actually created. Distinguish offline validation from a live result.
+
+## Reuse the catalog
+
+[api_examples.json](api_examples.json) contains one constructor argument object per supported ID. Select only the requested maneuver. If your installed package predates the catalog, copy `api_examples.json`, [example_path.txt](example_path.txt) and [example_inputs.csv](example_inputs.csv) beside `programs.py` before using this block. This standalone block validates a progressive 30 m left turn with 25% brake pedal. Change `name` to select another example.
+
+```python
+import json
+from pathlib import Path
+from programs import event, csv_program
+
+cases = json.loads(Path("api_examples.json").read_text(encoding="utf-8"))
+name = "braking_in_turn_dyn"
+args = dict(cases[name])
+test = csv_program(**args) if name == "csv" else event(name, **args)
+print(test.mode, test.params, test.duration_s)
+```
+
+For split braking use `Simulation(mu=None)` and specify `split_mu` in the event. For open-loop steering by radius use `event("sine_steer", steering_input="CORNERING_RADIUS", cornering_radius_m=100)`. For a sustained turn use `turn_radius=100, turn_direction="LEFT"` on a cornering event. These demands have different meanings.
+
+## Run a parameter sweep
+
+This standalone example validates every row first. Calling `run_sweep()` starts the practices in order. The first failing run stops the loop. For car comparisons create a separate `Simulation` for each car.
+
+```python
+import math
+from programs import event
+from simulation import Simulation
+
+plan = [
+    (degrees, event("sine_steer", initial_speed=10, start_time=1, end_time=5,
+                    cycle_length=2, amplitude=math.radians(degrees)))
+    for degrees in (5, 10, 15)
+]
+
+def run_sweep():
+    sim = Simulation(car="lotus_elise_sc", mu=1.0)
+    results = []
+    for degrees, test in plan:
+        path, r = test.run(sim)
+        print(degrees, path, r.get("event_end"), r.get("test_packets_missed"))
+        if r["outcome"] != "complete" or r.get("event_end") != "duration" or not r.get("test_samples"):
+            raise RuntimeError(f"Check {path} before continuing")
+        results.append((degrees, path, r))
+    return results
+```
+
+## CSV replay
+
+Use [example_inputs.csv](example_inputs.csv) for direct controls. Use this format for feedback targets. Save as UTF-8, start at zero and supply at least two finite rows with strictly increasing times.
+
+```csv
+time_s,speed_kmh,steer_deg
+0,36,0
+1,36,0
+1.25,36,15
+3,36,15
+3.25,36,0
+5,36,0
+```
+
+Build it with `csv_program("inputs.csv", initial_speed=10, interpolation="linear")`. The **file** uses km/h and degrees. The **entry speed argument** uses m/s. The last timestamp sets the duration. Choose `linear` or `hold`. Gear and switches always use hold.
+
+| Columns after `time_s` | Constraint |
+| --- | --- |
+| `steer_deg`, `yaw_rad_s`, `curvature_1_m` | At most one steering command or target |
+| `speed_kmh` or `gas`, `brake` | Choose speed feedback or pedals. Insert a zero-pedal row when changing from gas to brake to avoid overlap during interpolation. |
+| `clutch`, `handbrake` | 0–1. CSP clutch 1 means engaged. |
+| `gear`, `drs`, `kers` | Forward gears 1–12 and binary 0/1 switches, subject to car support |
+
+A steering-only CSV commands zero gas and brake during the test. Include `speed_kmh` to hold speed.
 
 ## Command line
 
+Run these from Command Prompt. The four event files contain flat keyword arguments for `event()`. These checks do not launch AC.
+
 ```bat
 robot.cmd events
-robot.cmd channels
 robot.cmd event sine_steer example_sine.json --check
 robot.cmd event braking_in_turn example_braking.json --check
 robot.cmd event cornering_steer_release example_release.json --check
@@ -14,88 +150,18 @@ robot.cmd event braking_split_mue example_split.json --check
 robot.cmd csv example_inputs.csv --check
 ```
 
-`events` prints event IDs and parameter names. `channels` reports the available layouts, field counts and sizes using the local SDKs. To run a test after validation, omit `--check`. These examples start separate practices.
+Omit `--check` to run. For example, after `setup.cmd analysis`, this command starts one test and exports MAT and LD.
 
 ```bat
 robot.cmd event sine_steer example_sine.json --car lotus_elise_sc --mu 1 --export mat --export ld --hz 100
-robot.cmd csv example_inputs.csv --initial-speed 0 --interpolation linear --dashboard
 ```
 
-The first command needs `setup.cmd analysis`. Repeat `--export` for multiple formats. `--hz` affects only LD output. CLI runs use a small rendering window by default. Add `--visual` to retain the fuller presentation. Hold F9 to abort.
+Use `--visual` for the fuller presentation, `--dashboard` for the mode display and `--initial-speed` in m/s for CSV. `--hz` only sets the LD rate.
 
-## Python
-
-Import the modules from the package root. Constructing a program validates its arguments. Calling `run` launches the practice, waits for completion and returns the summary path and result dictionary.
-
-```python
-from programs import event
-from simulation import Simulation
-
-test = event(
-    "sine_steer",
-    initial_speed=10.0,
-    start_time=1.0,
-    end_time=5.0,
-    steering_input="ROTATION",
-    amplitude=0.25,
-    cycle_length=2.0,
-    speed_method="MACHINE",
-    robot={"speed_pid": [0.18, 0.085, 0.018]},
-)
-sim = Simulation(car="lotus_elise_sc", mu=1.0, minimal=True, dashboard=True)
-summary, result = test.run(sim)
-print(summary, result["outcome"], result.get("test_packets_missed"))
-```
-
-Use `programs.run_event(name, simulation=sim, **parameters)` for a single call. For CSV use `programs.csv_program(path, initial_speed=0, interpolation="linear")` or `programs.run_csv(path, simulation=sim)`. The run methods accept `exports=("mf4", "mat", "ld")` and `hz=100`.
-
-### Parameter reference
-
-Event JSON files contain the keyword arguments passed to `event`. Event speeds use **m/s**, steering wheel angles **radians**, angular rates **rad/s**, lengths **metres**, accelerations **m/s²** and times **seconds**. Names with an explicit unit suffix take that unit. Controls expressed as fractions run from 0 to 1.
-
-| Task | Where to look |
+| Interface | Input shape |
 | --- | --- |
-| Identify the API variant for a CM choice | [Menu and routing table](cm_maneuvers.py). A progressive brake-in-turn uses `braking_in_turn_dyn`. The CM menu groups variants under one name. |
-| Find base event fields | [Event parameter list](event_parameters.json) or `programs.PARAMETERS` |
-| Check accepted choices, extra fields and defaults | `CHOICES`, `OPTIONAL`, `DEFAULTS` and `event()` in [programs.py](programs.py) |
-| Check controller settings | `Program` in [programs.py](programs.py) and the [batch model](studio_model.py) |
-| Inspect built-in examples | [Sine](example_sine.json), [braking in turn](example_braking.json), [steering release](example_release.json), [split braking](example_split.json) |
+| Python or CLI event | Flat keyword arguments for one ID. Extract one object from the catalog. |
+| [CM Batch JSON](CM_MODE.md#queue-a-batch) | List of objects with `id`, `params`, optional `robot`, `car` and run options. Embed file contents in CM batch fields. |
+| CLI presets | `robot.cmd list` shows names. `robot.cmd auto ramp --speed 40` uses km/h. `robot.cmd batch handling_matrix.json` takes [preset rows](handling_matrix.json) with flat overrides using [preset units](presets.json). |
 
-- Use `speed_method="MACHINE"` for feedback and `"OPEN"` for a prescribed longitudinal mode where supported. The speed loop commands pedals and the yaw loop commands steering. `speed_pid` and `yaw_pid` each take proportional, integral and derivative gains in that order.
-- For a geometric sine input, use `steering_input="CORNERING_RADIUS", cornering_radius_m=100`. The loaded car resolves the angle. Do not supply an angle amplitude as a second demand.
-- For a triggered test, use `trigger_delay` or `trigger_distance`. Optional stops include `stop_below`, `stop_above` and `stop_distance` on supported events. `step_size` must be at least 0.003 s. It schedules commands against arriving packets and cannot change AC's physics rate.
-- A single road factor `mu` accepts 0.001 through 5. It scales the AC surface. It is not a measured tire friction coefficient. For split braking use `split_mu=[0.55, 1.0]` in the event and omit the simulation's `mu`.
-- `iso_lane_change` accepts an optional `path_file`. `3d_road` uses `3d_road_file` and can use a `dcd_file` for speed targets. Supply increasing numeric pairs separated by commas or whitespace. Paths describe forward distance and lateral displacement on the plane.
-- The controller implements AC-specific test programs. It does not execute Adams solver files or provide the Adams learning driver. The `driver` and `smart_driver` entries are explicitly unavailable.
-
-## CSV replay
-
-Start from [example_inputs.csv](example_inputs.csv). Save UTF-8 comma-separated data with unique headers, at least two numeric rows and strictly increasing times beginning at zero. The last time defines the program duration.
-
-```csv
-time_s,steer_deg,gas,brake
-0,0,0,0
-1,0,0.3,0
-2,12,0.3,0
-3,0,0,0
-4,0,0,0.2
-5,0,0,0
-```
-
-| Columns after `time_s` | Rule |
-| --- | --- |
-| `steer_deg`, `yaw_rad_s`, `curvature_1_m` | Choose one steering command or target. |
-| `gas`, `brake` | Fractions from 0 to 1. Insert a zero-pedal row between gas and braking so interpolation cannot overlap them. |
-| `speed_kmh` | Speed target for feedback control. Omit gas and brake when using it. |
-| `clutch`, `handbrake` | Fractions from 0 to 1. |
-| `gear`, `drs`, `kers` | Forward gear 1–12 or binary 0/1 switches, subject to vehicle support. |
-
-Choose `linear` for interpolation or `hold` for sampled commands. The CSV header determines units even when the file is selected in CM. CLI `--initial-speed` is in m/s.
-
-## Batch interfaces
-
-Use the [CM batch example](CM_MODE.md#queue-a-batch) for mixed API events and per-row exports. A Python loop over programs can inspect each result before scheduling the next run.
-
-The CLI also includes a preset runner. `robot.cmd list` shows preset names and `robot.cmd auto ramp --speed 40` runs one preset. `robot.cmd batch handling_matrix.json` runs the bundled [preset matrix](handling_matrix.json). This command takes rows keyed by `preset` with flat overrides such as `speed_kmh`, separate from the CM `id` and `params` format. See [presets.json](presets.json) for defaults and field units.
-
-For offline conversion and plotting, see [Recordings and exports](STUDIO.md).
+[Python reference](API_REFERENCE.md) · [Live observer and exports](API_REFERENCE.md#observe-and-export) · [Recovery](STUDIO.md#recover-an-interrupted-run)

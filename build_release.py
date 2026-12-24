@@ -11,6 +11,7 @@ bridges.py build_ground.py channels.py controls.py experiments.py ground.py inte
 mdf_export.py recorder.py robot.py run.py session.py simulation.py staging.py telemetry.py
 presets.json handling_matrix.json test_csp.py test_ground.py test_robot.py test_distribution.py
 programs.py logtools.py plot_run.py plot_run.m PROGRAMS.md event_parameters.json
+API_REFERENCE.md api_examples.json example_path.txt test_api_docs.py
 example_inputs.csv example_sine.json example_braking.json example_release.json example_split.json
 test_programs.py test_exports.py studio.py studio_model.py test_studio.py STUDIO.md
 build_native.py native/HandlingLab.xaml native/HandlingLab.xaml.cs
