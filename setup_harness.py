@@ -11,7 +11,38 @@ import tempfile
 from configparser import ConfigParser
 from locations import ROOT, LOCAL, GAME, DOCUMENTS, CM
 
-VERSION='0.6.0'
+VERSION='0.6.1'
+LD_REVISION='57935b7d7b15cce2532a593afba66728dc0927fe'
+LD_SHA256='df453e0b74309bc425f92e659f7d9bedc99a74496bbe961b2c279817961f56d5'
+LD_WRITER=ROOT/'.mdf-env'/'ldparser'/LD_REVISION/'ldparser.py'
+
+
+def install_ld_writer():
+    """Install the optional upstream writer separately from the GPLv2 distribution."""
+    import urllib.request
+    if LD_WRITER.is_file() and digest(LD_WRITER)==LD_SHA256:
+        return
+    url=f'https://raw.githubusercontent.com/gotzl/ldparser/{LD_REVISION}/ldparser.py'
+    with urllib.request.urlopen(url,timeout=30) as response:
+        source=response.read(256*1024)
+    if hashlib.sha256(source).hexdigest()!=LD_SHA256:
+        raise RuntimeError('Unexpected ldparser download. No writer installed.')
+    LD_WRITER.parent.mkdir(parents=True,exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=LD_WRITER.parent,delete=False) as f:
+        temp=Path(f.name)
+        f.write(source)
+    try:
+        os.replace(temp,LD_WRITER)
+    finally:
+        temp.unlink(missing_ok=True)
+    print('Installed LD writer',LD_REVISION)
+
+
+def check_ld_writer():
+    if not LD_WRITER.is_file() or digest(LD_WRITER)!=LD_SHA256:
+        raise RuntimeError('LD writer missing or changed. Run setup.cmd analysis.')
+
+
 STATE=ROOT/'install-state.local.json'
 TRACK='flat_test_ground'
 MODE='handling-lab'
@@ -167,6 +198,8 @@ def main():
             subprocess.run([sys.executable,'-m','venv',str(target)],check=True)
         subprocess.run([str(target/'Scripts/python.exe'),'-m','pip','install','--only-binary=:all:',
                         'asammdf==8.8.35',*(['scipy','matplotlib'] if args.action=='analysis' else [])],check=True)
+        if args.action=='analysis':
+            install_ld_writer()
         return 0
     ensure_closed()
     from cm_hook import configure

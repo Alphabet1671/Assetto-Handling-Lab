@@ -6,6 +6,15 @@ from recorder import raw_frames
 
 FORMATS=('mf4','mat','ld')
 
+def ld_writer():
+    from importlib.util import module_from_spec, spec_from_file_location
+    from setup_harness import check_ld_writer, LD_WRITER
+    check_ld_writer()
+    spec=spec_from_file_location('ldparser',LD_WRITER)
+    module=module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
 def export(path, fmt, hz=100):
     if fmt not in FORMATS: raise ValueError(fmt)
     path=Path(path).resolve()
@@ -90,12 +99,14 @@ def mat(path):
         savemat(out,groups,do_compression=True,oned_as='column')
 
 def ld(path,hz):
-    """Float32 LD preview, using only observed values held on a uniform timebase."""
+    """Write float32 data on a uniform timebase with the external LD serializer."""
     import numpy as np
+    from setup_harness import LD_REVISION
     if not 1<=hz<=1000: raise ValueError('Choose an integer frequency from 1 to 1000 Hz')
     dest=path.with_suffix('.ld')
     side=path.with_suffix('.ld.json')
     if dest.exists() or side.exists(): raise FileExistsError('LD or its channel map already exists')
+    writer=ld_writer()
     data=list(streams(path))
     active=[t for src,t,_ in data if src!='static' and len(t)]
     if not active: raise ValueError('No dynamic samples')
@@ -103,7 +114,8 @@ def ld(path,hz):
     end=min(t[-1] for t in active)
     if end<=start: raise ValueError('No common time window')
     grid=start+np.arange(int(end-start)*hz//10**9+1,dtype=np.int64)*10**9//hz
-    mapping=dict(start_ns=int(start),last_ns=int(grid[-1]),hz=hz,samples=len(grid),
+    mapping=dict(writer='gotzl/ldparser',revision=LD_REVISION,
+                 start_ns=int(start),last_ns=int(grid[-1]),hz=hz,samples=len(grid),
                  method='previous observation, common time range, float32',channels={},omitted={})
     used=set()
     channels=[]
@@ -122,31 +134,32 @@ def ld(path,hz):
             used.add(name.lower())
             mapping['channels'][name]=full
             channels.append((name,unit(full),v,indices))
-    # The common LD layout has a fixed file header and linked 124-byte channel records.
-    record=struct.Struct('<IIII4H4h32s8s12s40x')
-    event=struct.pack('<64s64s1024sH',b'Handling Lab',b'Offline practice',path.stem.encode('ascii','replace'),0)
-    header=bytearray(1762)
+    # Let the writer own the file format. Stream the original float32 arrays
+    # directly so that a large batch never needs a second full data matrix.
+    header_size=struct.calcsize(writer.ldHead.fmt)
+    record_size=struct.calcsize(writer.ldChan.fmt)
     count=len(channels)
-    first=len(header)+len(event)
-    offset=first+record.size*count
+    first=header_size+struct.calcsize(writer.ldEvent.fmt)
+    offset=first+record_size*count
     if not count or count>53000 or offset+count*len(grid)*4>=2**32:
         raise ValueError('LD file exceeds format limits. Reduce --hz or shorten the run.')
-    struct.pack_into('<I4xII20xI',header,0,64,first,offset,len(header))
-    struct.pack_into('<HHHI8sHHI',header,64,1,0x4240,15,1,b'AC',1,0,count)
     try: date=datetime.strptime(path.name[:15],'%Y%m%d_%H%M%S')
     except ValueError: date=datetime.fromtimestamp(path.stat().st_mtime)
     static=next((v for s,t,v in data if s=='static' and len(t)),{})
-    vehicle=str(static.get('carModel',['Assetto Corsa'])[0]).encode('ascii','replace')
-    struct.pack_into('<16s16x16s16x64s64s64x64s',header,94,date.strftime('%d/%m/%Y').encode(),
-                     date.strftime('%H:%M:%S').encode(),b'Robot',vehicle,b'Flat Test Ground')
+    vehicle=str(static.get('carModel',['Assetto Corsa'])[0]).encode('ascii','replace').decode()
+    label=path.stem.encode('ascii','replace').decode()
+    event=writer.ldEvent('Handling Lab','Offline practice',label,0,None)
+    header=writer.ldHead(first,offset,header_size,event,'Robot',vehicle,'Flat Test Ground',
+                         date,'Handling Lab - '+re.sub(r'^\d{8}_\d{6}_(?:\d+_)?','',label))
     with dest.open('xb') as out:
-        out.write(header)
-        out.write(event)
+        header.write(out,count)
         for i,(name,u,_,_) in enumerate(channels):
             pos=out.tell()
-            out.write(record.pack(pos-record.size if i else 0,pos+record.size if i+1<count else 0,
-                       offset+i*4*len(grid),len(grid),12001+i,7,4,hz,0,1,1,0,
-                       name.encode(),('C%05d'%i).encode(),u.encode()))
+            channel=writer.ldChan(None,pos,pos-record_size if i else 0,
+                           pos+record_size if i+1<count else 0,offset+i*4*len(grid),
+                           len(grid),np.float32,hz,0,1,1,0,name,'C%05d'%i,u)
+            channel.write(out,i)
+        if out.tell()!=offset: raise ValueError('Unexpected LD channel layout')
         for _,_,v,indices in channels:
             out.write(v[indices].astype('<f4').tobytes())
     with side.open('x',encoding='utf-8') as out: json.dump(mapping,out,indent=2)

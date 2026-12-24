@@ -232,6 +232,9 @@ class Studio:
 def check_analysis(formats):
     if set(formats).intersection(logtools.FORMATS) and not (ROOT/'.mdf-env/Scripts/python.exe').exists():
         raise ValueError('Run setup.cmd analysis to install the converters')
+    if 'ld' in formats:
+        from setup_harness import check_ld_writer
+        check_ld_writer()
 
 
 def serve(reader,writer):

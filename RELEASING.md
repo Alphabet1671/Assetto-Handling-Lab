@@ -20,6 +20,8 @@ python -B build_release.py
 
 The builder reopens each archive, checks its members and rejects machine-local paths. It expects the stock ground to have a 1.0 surface factor. Use `python -B build_release.py --rebuild-track` with Pillow for a temporary generator build. To exercise the optional scientific exporters on a configured development machine, run `setup.cmd analysis` and then `.mdf-env\Scripts\python.exe -B -m unittest discover -v`.
 
+The Windows workflow also downloads the pinned LD writer, verifies its digest and tests a synthetic recording. For a converter release, open an actual export in i2 and check the duration and channel map. A binary parser alone cannot verify whether the file appears in i2's browser.
+
 In Git Bash, run `cd dist && sha256sum --check SHA256SUMS.txt`. Inspect the **windows** archive for the controller, guides, mode and track. The **mode** and **track** archives use AC-relative install paths and include the license and notice. For a live smoke test, use Content Manager's Handling Lab mode and inspect the recorded outcome and timing.
 
 ## Publish

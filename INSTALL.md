@@ -13,7 +13,7 @@ Use the **windows.zip** asset from the [latest release](https://github.com/Alpha
 
 1. Extract the **entire** Windows ZIP. Keep the extracted folder in a permanent location such as `D:\HandlingLab`. Avoid shell characters such as `&`, `%` and `!` in the path.
 2. Double-click `setup.cmd`. This runs `setup.cmd install --auto`. It checks the installed SDKs, installs or verifies both content folders, saves detected paths and connects CM's pre-drive command to `cm_start.cmd`.
-3. For automatic LD, MAT and MF4 exports, open Command Prompt in this folder and run `setup.cmd analysis`. This downloads analysis packages into the local `.mdf-env`. Recording and CSV export work without this step.
+3. For automatic LD, MAT and MF4 exports, open Command Prompt in this folder and run `setup.cmd analysis`. This installs analysis packages and a pinned copy of [ldparser](https://github.com/gotzl/ldparser) in the local `.mdf-env` folder. Setup checks the writer's SHA-256 digest before installation. Recording and CSV export work without this step.
 4. Run `setup.cmd doctor --mode` to check the content and paths. Open `Handling Lab.cmd` or run `robot.cmd gui` and follow the [first test](README.md#try-a-sine-steer). The doctor check itself does not launch a practice.
 
 ### Specify paths manually
@@ -38,6 +38,8 @@ The installer stores these paths in `machine.local.json`. Environment variables 
 To install only the ground, use `setup.cmd install`. To add the mode without changing CM preferences, use `setup.cmd install --mode`. An existing unrelated pre-drive command stops automatic configuration. See [pre-drive conflicts](CM_MODE.md#pre-drive-conflicts).
 
 ## Update or remove
+
+**Upgrading from 0.6.0 for MoTeC i2?** Run `setup.cmd analysis` again after updating the Windows package, even if your previous installation already has an analysis environment. The mode ZIP alone cannot update the Python converter. You can [re-export an existing recording](STUDIO.md#re-export-an-older-recording) without driving again.
 
 Close AC and CM. For an in-place update, back up the existing folder, then copy the new Windows package contents into that folder. Keep the local state files and recordings. Rerun `setup.cmd install --auto` and check the selected maneuver and units before pressing Go. Setup can update an unchanged mode that it previously installed. It leaves conflicting content in place. Back up and resolve any reported differences before retrying.
 

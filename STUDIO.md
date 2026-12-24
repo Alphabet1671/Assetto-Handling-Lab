@@ -33,9 +33,21 @@ robot.cmd export runs\my_test.acbin ld --hz 100
 | Source CSV | Substitute any of the eight source names for `lua`. CM's **All CSV streams** writes a separate file for each source. |
 | MDF 4 (`.mf4`) | Exchange grouped time series with MDF tools. Keep the original archive for exact record bytes and source CSV export. |
 | MATLAB (`.mat`) | Each source has `elapsed_ns`, `names`, `units` and numeric `data`. Text values use `text_names` and `text`. |
-| MoTeC i2 (`.ld`) | Experimental float32 export. Open the LD file in i2 and keep the adjacent `.ld.json` name map. It records omitted text and channels without finite samples. |
+| MoTeC i2 (`.ld`) | Open the LD file in i2 and keep the adjacent `.ld.json` map. It records channel names, omitted fields, sampling details and the writer revision. |
 
 LD uses a uniform 1–1000 Hz grid, 100 Hz by default, holding the last observation at each timestamp. A higher export rate cannot recover missed samples. The CLI refuses to overwrite an existing conversion. Move an earlier output and its sidecar together before requesting another conversion with the same filename.
+
+### Re-export an older recording
+
+If a 0.6.0 LD file is missing from i2's log browser, run `setup.cmd analysis` in the updated Windows package. Copy the original `.acbin` into an empty folder, then export the copy. For example, with a recording named `my_test.acbin` in `runs`, use Command Prompt from the package folder.
+
+```bat
+mkdir runs\i2
+copy /-Y runs\my_test.acbin runs\i2\my_test.acbin
+robot.cmd export runs\i2\my_test.acbin ld --hz 100
+```
+
+In i2, choose **File → Open Log File** and browse to `runs\i2`. Select the **Flat Test Ground** entry. The writer uses an ADL file header for compatibility. The device information in the header is synthetic. The data comes from the AC recording. If a sample worksheet shows an empty graph, choose the recorded channels from the Channels panel using the names in the map.
 
 ### Plot and inspect
 
