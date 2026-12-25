@@ -6,6 +6,8 @@ Run repeatable vehicle handling tests from **Content Manager → Quick Drive**. 
 
 For Python automation, follow the [run guide](PROGRAMS.md), find the [event ID](API_REFERENCE.md#event-ids) and copy one set of [validated inputs](api_examples.json). The guide shows how to check a plan without launching AC.
 
+For repeatable comparisons across cars, the [objective handling suite](OBJECTIVE.md) drives the full study serially through Content Manager. Its two outputs are a comparison PDF and one ZIP of raw MDF4 recordings. The [agent instructions](.agents/skills/objective-handling/SKILL.md) cover planning, running, resuming and offline reporting.
+
 ## Try a sine steer
 
 1. Extract the **windows.zip** release asset to a permanent, writable folder. With Assetto Corsa and Content Manager closed, run `setup.cmd`. For MoTeC, MATLAB or MDF exports, also run `setup.cmd analysis`.

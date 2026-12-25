@@ -11,6 +11,7 @@ from urllib.parse import urlencode
 import os
 from interface import controllers, CFG, GAME
 from ground import TRACK, read_mu, set_mu
+from ground import OBJECTIVE_TRACK, OBJECTIVE_SURFACE
 
 ROOT = Path(__file__).resolve().parent
 BACKUP = ROOT / "session-backup"
@@ -67,7 +68,7 @@ def profile(lock, car, devices, track=TRACK, layout=""):
         controls["ADVANCED"]["COMBINE_WITH_KEYBOARD_CONTROL"] = "0"
     race = settings(GAME/"cfg"/"race.ini")
     race["RACE"].update(TRACK=track, CONFIG_TRACK=layout, MODEL=car, CARS="1")
-    if track == TRACK:
+    if track in (TRACK, OBJECTIVE_TRACK):
         race["DYNAMIC_TRACK"] = dict(SESSION_START="100",SESSION_TRANSFER="100",RANDOMNESS="0",LAP_GAIN="1")
         race["WIND"] = dict(SPEED_KMH_MIN="0",SPEED_KMH_MAX="0",DIRECTION_DEG="0")
         race["GHOST_CAR"].update(RECORDING="0",PLAYING="0")
@@ -83,9 +84,20 @@ def profile(lock, car, devices, track=TRACK, layout=""):
 
 def replace(path, data):
     tmp = path.with_suffix(".acrobot.tmp")
+    retry = path.suffix.lower()=='.ini' and not cm_robot
+    original = path.read_bytes() if retry and path.exists() else None
     with tmp.open("xb") as f:
         f.write(data)
-    os.replace(tmp, path)
+    # CM can briefly hold the settings file open on exit. Never replace a concurrent edit.
+    for attempt in range(10):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if not retry or attempt==9: raise
+            time.sleep(.2)
+            if (path.read_bytes() if path.exists() else None)!=original or tmp.read_bytes()!=data:
+                raise
 
 
 def restore():
@@ -235,7 +247,10 @@ def launch(lock, car, track, layout, on_launch=None, mu=None, *, direct=False, m
         raise RuntimeError("Exit the current AC session first")
     if BACKUP.exists() or staging.JOURNAL.exists():
         raise RuntimeError("An earlier profile is still active. Run restore after exiting AC.")
-    if direct and (track!=TRACK or layout or not on_launch):
+    objective = track == OBJECTIVE_TRACK
+    if objective and (not direct or cm_robot or split_mu or mu is not None or dashboard):
+        raise ValueError('Objective practice requires the Python controller and fixed grip')
+    if direct and (track not in (TRACK, OBJECTIVE_TRACK) or layout or not on_launch):
         raise ValueError("CSP control requires offline flat ground practice and a controller")
     files = profile(lock, car, None if direct else controllers(), track, layout)
     if cm_robot:
@@ -250,14 +265,16 @@ def launch(lock, car, track, layout, on_launch=None, mu=None, *, direct=False, m
     if mu is not None and track != TRACK:
         raise ValueError("--mu only applies to the flat test ground")
     with temporary(files):
-        if track == TRACK:
+        if track == TRACK or objective:
             if mu is not None and not cm_robot:
                 set_mu(mu)
-            factor = mu if cm_robot and mu is not None else read_mu()
+            factor = read_mu(OBJECTIVE_SURFACE) if objective else (mu if cm_robot and mu is not None else read_mu())
+            if objective and factor!=1:
+                raise ValueError('Objective surface must have friction 1.0')
             (BACKUP/"mu.txt").write_text(str(factor))
-            print(f"Flat Test Ground 2 km | surface factor {factor:g} | track grip 100%", flush=True)
+            print(f"Flat Test Ground {12 if objective else 2} km | surface factor {factor:g} | track grip 100%", flush=True)
         if direct:
-            extras=staging.stage(minimal,dashboard,split_mu,mu if cm_robot else None)
+            extras=staging.stage(minimal,dashboard,split_mu,mu if cm_robot else None,objective=objective)
         print("Requesting offline practice through Content Manager...", flush=True)
         if cm_result is not None:
             import struct

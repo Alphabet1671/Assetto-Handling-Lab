@@ -5,6 +5,7 @@ from datetime import datetime
 import ctypes, math, struct, time
 from controls import Controls
 from ground import TRACK,HALF_SIZE
+from ground import OBJECTIVE_TRACK, OBJECTIVE_HALF_SIZE
 from interface import CFG,GAME
 from recorder import Recorder
 from robot import Demand, Robot, State
@@ -46,17 +47,19 @@ class Simulation:
     mu:float|None=None
     minimal:bool=True
     dashboard:bool=False
+    objective_sink:object=None
 
     def run(self,config,controller=Robot,observer=None):
+        track=OBJECTIVE_TRACK if self.objective_sink is not None else TRACK
         def started(process,extras):
             with Telemetry(extras) as live:
                 live.wait(process)
                 static=live['static']
                 race=settings(CFG/'race.ini')
                 assists=settings(CFG/'assists.ini')['ASSISTS']
-                if ((static['track'],static['carModel'],static['numCars'])!=(TRACK,self.car,1)
+                if ((static['track'],static['carModel'],static['numCars'])!=(track,self.car,1)
                         or live['graphics']['session']!=0 or race['REMOTE'].getint('ACTIVE')!=0
-                        or race['RACE']['TRACK']!=TRACK):
+                        or race['RACE']['TRACK']!=track):
                     raise RuntimeError('Expected a single offline car on the flat ground')
                 if assists.getint('STABILITY_CONTROL') or assists.getint('AUTO_BRAKE'):
                     raise RuntimeError('Disable auto brake and stability control in Content Manager')
@@ -65,10 +68,10 @@ class Simulation:
                     ctl.half_lock=live['lua']['car.steerLock']
                     cfg,sources=vehicle_config(replace(config,lock_deg=ctl.half_lock*2),live['lua'],self.car)
                     print(f'{self.car} | wheelbase {cfg.wheelbase_m:g} m | steering {cfg.steering_ratio:g}:1',flush=True)
-                    return record_test(live,process,ctl,cfg,controller,observer,sources)
+                    return record_test(live,process,ctl,cfg,controller,observer,sources,self.objective_sink)
         for attempt in range(2):
             try:
-                return launch(config.lock_deg,self.car,TRACK,'',started,self.mu,direct=True,minimal=self.minimal,
+                return launch(config.lock_deg,self.car,track,'',started,self.mu,direct=True,minimal=self.minimal,
                               dashboard=self.dashboard,split_mu=getattr(config,'split_mu',None))
             except StartupCrash:
                 if attempt: raise
@@ -103,13 +106,15 @@ def wait_ready(live,process,split_mu=None):
         time.sleep(.02)
     raise RuntimeError('No drivable CSP practice. Missing sources: '+str(sorted(missing)))
 
-def record_test(live,process,ctl,cfg,controller,observer,geometry_sources=None):
+def record_test(live,process,ctl,cfg,controller,observer,geometry_sources=None,objective_sink=None):
     from run import save
     label='decel_turn' if cfg.mode=='brake_turn' and cfg.decel_mps2 else cfg.mode
     path=ROOT/'runs'/(datetime.now().strftime('%Y%m%d_%H%M%S_%f')+'_'+label)
+    if objective_sink is not None:
+        path=objective_sink.path
     path.parent.mkdir(exist_ok=True)
     rows=[]
-    recorder=Recorder(live)
+    recorder=Recorder(live) if objective_sink is None else objective_sink.recorder(live,cfg)
     live.recorder=recorder
     recorder.append('static',recorder.start,live.data['static'])
     reason='interrupted'
@@ -118,7 +123,8 @@ def record_test(live,process,ctl,cfg,controller,observer,geometry_sources=None):
     try:
         bot=controller(cfg)
         with sampling_priority():
-            control_loop(live,process,ctl,cfg,bot,rows,observer)
+            control_loop(live,process,ctl,cfg,bot,rows,observer,
+                         OBJECTIVE_HALF_SIZE if objective_sink is not None else HALF_SIZE)
         reason='complete'
     except Exception as e:
         reason=str(e)
@@ -143,10 +149,17 @@ def record_test(live,process,ctl,cfg,controller,observer,geometry_sources=None):
             stride=8+recorder.layouts['input'].size
             meta['test_window_ns']=[struct.unpack_from('<q',recorder.frames['input'],stride*i)[0]
                                     for i in (test_indices[0],test_indices[-1])]
-        summary=save(path,cfg,rows,reason,live['static']['carModel'],TRACK,meta)
+        if objective_sink is None:
+            summary=save(path,cfg,rows,reason,live['static']['carModel'],TRACK,meta)
+        else:
+            from run import summarize
+            summary=summarize(cfg,rows,reason,live['static']['carModel'],OBJECTIVE_TRACK,meta)
+            objective_sink.rows=rows
+    if objective_sink is not None:
+        return path.with_suffix('.acbin'),summary
     return path.with_suffix('.json'),summary
 
-def control_loop(live,process,ctl,cfg,bot,rows,observer):
+def control_loop(live,process,ctl,cfg,bot,rows,observer,half_size=HALF_SIZE):
     start=last=None
     last_rx=time.perf_counter()
     now_d=Demand(brake=1)
@@ -182,7 +195,7 @@ def control_loop(live,process,ctl,cfg,bot,rows,observer):
         state=State(v/3.6,car['localAngularVelocity.y'],car['accG.x'],car['accG.z'])
         if not all(map(math.isfinite,(*pos,v,gas,brake,steer,state.yaw,state.ax,state.ay))):
             raise RuntimeError('Non-finite control signal')
-        if gear==0 or car['wheelsValidSurface']!=15 or max(abs(pos[0]),abs(pos[2]))>=HALF_SIZE-80:
+        if gear==0 or car['wheelsValidSurface']!=15 or max(abs(pos[0]),abs(pos[2]))>=half_size-80:
             raise RuntimeError('Reverse, invalid wheel surface or track boundary')
         error=max(abs(gas-now_d.gas),abs(brake-now_d.brake),abs(steer+now_d.steer/ctl.half_lock))
         mismatch=mismatch+dt if error>.14 else 0.

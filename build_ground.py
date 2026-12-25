@@ -168,7 +168,7 @@ def skyline():
         yield mesh(f"ridge_{band}",4+band,vs,ids)
 
 
-def build_kn5():
+def build_kn5(geometry=None):
     textures = {"bitumen":texture()}
     for name,rgb in (("chalk",(214,220,214)),("amber",(244,164,46)),("blue",(77,176,197)),
                      ("haze",(132,154,170)),("foothills",(88,112,122))):
@@ -184,9 +184,8 @@ def build_kn5():
     parts = [transform(name,0,.85,0,reverse=True) for name in
              ("AC_PIT_0","AC_START_0","AC_HOTLAP_START_0")]
     parts.extend([transform("AC_TIME_0_L",-12,0,-60),transform("AC_TIME_0_R",12,0,-60)])
-    parts.extend(road())
-    parts.extend(markings())
-    parts.extend(skyline())
+    for generate in geometry or (road, markings, skyline):
+        parts.extend(generate())
     buf.write(transform("Flat Test Ground", children=len(parts)))
     for node in parts:
         buf.write(node)
@@ -240,14 +239,14 @@ def artwork(folder):
     im.resize((960,540),Image.Resampling.LANCZOS).save(ui/"preview.png")
 
 
-def build(folder, mu):
+def build(folder, mu, *, track=TRACK, geometry=None):
     if folder.exists() and any(folder.iterdir()) and not (folder/"flat_ground.version").exists():
         raise FileExistsError(f"Refusing to overwrite an unrelated track in {folder}")
     for sub in ("ui","data"):
         (folder/sub).mkdir(exist_ok=True, parents=True)
     (folder/"flat_ground.version").write_text("1\n")
-    (folder/(TRACK+".kn5")).write_bytes(build_kn5())
-    (folder/"models.ini").write_text(f"[MODEL_0]\nFILE={TRACK}.kn5\nPOSITION=0,0,0\nROTATION=0,0,0\n")
+    (folder/(track+".kn5")).write_bytes(build_kn5(geometry))
+    (folder/"models.ini").write_text(f"[MODEL_0]\nFILE={track}.kn5\nPOSITION=0,0,0\nROTATION=0,0,0\n")
     data = folder/"data"
     (data/"surfaces.ini").write_text(surface_text(mu))
     (data/"lighting.ini").write_text("[LIGHTING]\nSUN_PITCH_ANGLE=45\nSUN_HEADING_ANGLE=45\n")

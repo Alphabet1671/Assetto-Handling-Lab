@@ -19,6 +19,8 @@ Use installed car folder IDs. `minimal=True` requests a 960 × 540 window. `dash
 
 ## Event IDs
 
+For the complete multi-car benchmark, use the [objective suite](OBJECTIVE.md). It composes existing programs in Python and adds no GUI maneuver.
+
 Each ID below selects one entry in [api_examples.json](api_examples.json). Pass its object to `event(name, **args)`. The `csv` entry goes to `csv_program(**args)`. The catalog covers 36 events and one replay. The [CM menu](cm_maneuvers.py) groups several IDs under one choice. `driver` and `smart_driver` are unsupported. No Adams installation is needed.
 
 ### Steering and straight tests

@@ -6,6 +6,8 @@ Use this guide from the **Handling Lab package root** on 64-bit Windows with Pyt
 
 ## 1. Translate the request
 
+For a full objective handling comparison, follow the [standard suite](OBJECTIVE.md). It builds the event programs, calibrates each car, checks the recordings and produces the PDF and MDF4 ZIP automatically.
+
 | User asks for | Python input |
 | --- | --- |
 | Vehicle, road grip, small window, dashboard | `Simulation(car="lotus_elise_sc", mu=1.0, minimal=True, dashboard=False)` |

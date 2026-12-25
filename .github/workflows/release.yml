@@ -47,6 +47,13 @@ jobs:
           .mdf-env/Scripts/python.exe -B -c "from setup_harness import install_ld_writer, check_ld_writer; install_ld_writer(); check_ld_writer()"
           .mdf-env/Scripts/python.exe -B -m unittest -v test_exports.Formats.test_ld
 
+      - name: Validate objective handling offline
+        working-directory: source
+        run: |
+          set -euo pipefail
+          python -B setup_harness.py objective
+          .mdf-env/Scripts/python.exe -B -m unittest -v test_objective
+
       - name: Build the three release packages
         working-directory: source
         run: |

@@ -184,7 +184,7 @@ def remove(game):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('action',choices=['install','doctor','uninstall','mdf','analysis'])
+    p.add_argument('action',choices=['install','doctor','uninstall','mdf','analysis','objective'])
     p.add_argument('--game',type=Path,default=GAME)
     p.add_argument('--documents',type=Path,default=DOCUMENTS)
     p.add_argument('--cm',type=Path,default=CM)
@@ -192,12 +192,14 @@ def main():
     p.add_argument('--auto',action='store_true',help='Install the stock CM pre-drive command with the mode')
     args=p.parse_args()
     game,docs,cm=(x.expanduser().resolve() for x in (args.game,args.documents,args.cm))
-    if args.action in ('mdf','analysis'):
+    if args.action in ('mdf','analysis','objective'):
         target=ROOT/'.mdf-env'
         if not (target/'Scripts/python.exe').is_file():
             subprocess.run([sys.executable,'-m','venv',str(target)],check=True)
         subprocess.run([str(target/'Scripts/python.exe'),'-m','pip','install','--only-binary=:all:',
-                        'asammdf==8.8.35',*(['scipy','matplotlib'] if args.action=='analysis' else [])],check=True)
+                        'asammdf==8.8.35',*(['scipy','matplotlib'] if args.action=='analysis' else []),
+                        *(['reportlab>=4.2,<6','pillow>=10','pandas>=2.2,<4','numpy>=2,<3']
+                          if args.action=='objective' else [])],check=True)
         if args.action=='analysis':
             install_ld_writer()
         return 0

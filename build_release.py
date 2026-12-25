@@ -5,6 +5,9 @@ from setup_harness import ROOT,VERSION,TRACK,TRACK_FILES,MODE_FILES,SUBDIRS,ASSE
 
 PUBLIC="""
 AGENTS.md README.md INSTALL.md RELEASING.md NOTICE.md LICENSE .gitignore
+OBJECTIVE.md .agents/skills/objective-handling/SKILL.md test_objective.py
+objective/__init__.py objective/__main__.py objective/plan.py objective/archive.py
+objective/live.py objective/pad.py objective/analysis.py objective/report.py objective/workflow.py
 setup.cmd robot.cmd find-python.cmd setup_harness.py locations.py build_release.py
 cm_config.py cm_maneuvers.py cm_worker.py cm_hook.py cm_start.cmd CM_MODE.md test_cm_mode.py
 bridges.py build_ground.py channels.py controls.py experiments.py ground.py interface.py

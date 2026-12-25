@@ -194,6 +194,13 @@ def save(path, cfg, rows, reason, car, track, metadata=None):
         wr = csv.writer(out)
         wr.writerow("packet,time_s,phase,test_s,target_kmh,speed_kmh,yaw_rad_s,ay_g,ax_g,command_deg,command_gas,command_brake,ac_steer_raw,ac_gas,ac_brake,gear,rpm,x_m,y_m,z_m,heading_rad,tyres_out".split(","))
         wr.writerows(rows)
+    summary = summarize(cfg, rows, reason, car, track, metadata)
+    path.with_suffix(".json").write_text(json.dumps(summary,indent=2))
+    print(reason, path, flush=True)
+    return summary
+
+
+def summarize(cfg, rows, reason, car, track, metadata=None):
     summary = dict(car=car, track=track, outcome=reason, config=asdict(cfg), samples=len(rows))
     summary["launcher"] = "Content Manager"
     if track == TRACK and (BACKUP/"mu.txt").exists():
@@ -216,8 +223,6 @@ def save(path, cfg, rows, reason, car, track, metadata=None):
         if errors:
             summary["speed_rmse_kmh"]=math.sqrt(sum(x*x for x in errors)/len(errors))
     if metadata: summary.update(metadata)
-    path.with_suffix(".json").write_text(json.dumps(summary,indent=2))
-    print(reason, path, flush=True)
     return summary
 
 

@@ -2,6 +2,11 @@ __pycache__/
 session-history/
 session-backup/
 runs/
+.ruff_cache/
+Raw_MDF4.zip
+Raw_MDF4.zip.partial
+Objective_Handling.pdf
+.objective/
 *.acrobot.tmp
 robot-staging.json
 build/

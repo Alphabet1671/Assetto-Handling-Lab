@@ -8,6 +8,10 @@ TITLE = "Flat Test Ground 2 km"
 HALF_SIZE = 1000
 FOLDER = GAME / "content" / "tracks" / TRACK
 SURFACE = FOLDER / "data" / "surfaces.ini"
+OBJECTIVE_TRACK = "hl_four_flat_12km"
+OBJECTIVE_FOLDER = FOLDER.parent / OBJECTIVE_TRACK
+OBJECTIVE_SURFACE = OBJECTIVE_FOLDER / "data" / "surfaces.ini"
+OBJECTIVE_HALF_SIZE = 6000
 
 
 def validate_mu(value):

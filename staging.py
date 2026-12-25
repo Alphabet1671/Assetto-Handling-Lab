@@ -5,6 +5,7 @@ from configparser import ConfigParser
 from datetime import datetime
 from interface import GAME, CFG
 from ground import SURFACE, surface_text, FOLDER, TRACK
+from ground import OBJECTIVE_SURFACE, OBJECTIVE_TRACK
 from bridges import MANIFEST, lua_exporter, python_exporter
 
 ROOT=Path(__file__).resolve().parent
@@ -17,7 +18,8 @@ ALLOWED=(AI,GUI,SURFACE,CFG/'python.ini',LUA/'manifest.ini',LUA/'HandlingRobotDa
 
 GROUND_MODEL=FOLDER/(TRACK+'.kn5')
 GENERAL=CFG/'extension/general.ini'
-ALLOWED=ALLOWED+(GROUND_MODEL,CFG/'audio.ini',GENERAL)
+# Journal indices must remain stable, including during recovery from a normal launcher.
+ALLOWED=ALLOWED+(GROUND_MODEL,CFG/'audio.ini',GENERAL,OBJECTIVE_SURFACE)
 
 def split_ground(model,left,right):
     # Separate the existing tiles at world X=0 without modifying vertices or offsets.
@@ -62,7 +64,9 @@ def recover():
     from session import replace
     if not JOURNAL.exists(): return
     conflicts=[]
-    for index,old,new in reversed(json.loads(JOURNAL.read_text())):
+    entries=json.loads(JOURNAL.read_text())
+    objective=any(ALLOWED[index]==OBJECTIVE_SURFACE for index,_,_ in entries)
+    for index,old,new in reversed(entries):
         path=ALLOWED[index]
         before=None if old is None else bytes.fromhex(old)
         current=read(path)
@@ -70,7 +74,7 @@ def recover():
         expected=bytes.fromhex(new)
         if current!=expected:
             # CM normalizes FPS precision and may reapply texture filtering.
-            if path==CFG/'video.ini' and current and before and video_normalization(expected,current,before):
+            if path==CFG/'video.ini' and current and before and video_normalization(expected,current,before,objective):
                 side=ROOT/'session-history'
                 side.mkdir(exist_ok=True)
                 (side/datetime.now().strftime('video_%Y%m%d_%H%M%S_%f.ini')).write_bytes(current)
@@ -85,13 +89,19 @@ def recover():
         raise RuntimeError('Settings changed during the run. Originals retained in robot-staging.json for '+', '.join(conflicts))
     JOURNAL.unlink()
 
-def video_normalization(expected,current,before):
+def video_normalization(expected,current,before,objective=False):
     def video(data):
         cfg=ConfigParser(interpolation=None,strict=False,inline_comment_prefixes=(';',))
         cfg.read_string(data.decode('utf-8-sig'))
         return {section:dict(cfg[section]) for section in cfg.sections()}
     a,b,c=map(video,(expected,current,before))
     try:
+        # CM can add its window position on the first small-window session.
+        placement=b['VIDEO'].get('_ext_placement','')
+        if (objective and '_ext_placement' not in a['VIDEO'] and '_ext_placement' not in c['VIDEO']
+                and '_w960_h540_' in placement and a['VIDEO'].get('width')=='960'
+                and a['VIDEO'].get('height')=='540'):
+            b['VIDEO'].pop('_ext_placement')
         if abs(float(a['VIDEO'].pop('fps_cap_ms'))-float(b['VIDEO'].pop('fps_cap_ms')))>1e-5:
             return False
         if b['VIDEO'].pop('anisotropic') not in (a['VIDEO'].pop('anisotropic'),c['VIDEO']['anisotropic']):
@@ -99,12 +109,20 @@ def video_normalization(expected,current,before):
     except (KeyError,ValueError): return False
     return a==b
 
-def stage(minimal=True,dashboard=False,split_mu=None,temporary_mu=None):
+def stage(minimal=True,dashboard=False,split_mu=None,temporary_mu=None,*,objective=False):
     if not (GAME/'dwrite.dll').is_file():
         raise RuntimeError('Install Custom Shaders Patch through Content Manager')
     layout,lua=lua_exporter()
     py_layout,py=python_exporter()
-    surface=SURFACE.read_bytes()
+    surface_path=OBJECTIVE_SURFACE if objective else SURFACE
+    if objective:
+        if split_mu or temporary_mu is not None:
+            raise ValueError('Objective testing requires the reference surface')
+        lua=lua.replace(repr(TRACK),repr(OBJECTIVE_TRACK))
+        py=py.replace(repr(TRACK),repr(OBJECTIVE_TRACK))
+        if repr(OBJECTIVE_TRACK) not in lua or repr(OBJECTIVE_TRACK) not in py:
+            raise RuntimeError('Unexpected telemetry app track guard')
+    surface=surface_path.read_bytes()
     if surface.count(b'WAV_PITCH=0')!=1:
         raise RuntimeError('Check the installed flat ground WAV_PITCH')
     if split_mu:
@@ -123,7 +141,7 @@ def stage(minimal=True,dashboard=False,split_mu=None,temporary_mu=None):
                                                         DISABLE_TEXTURES='0',DISABLE_AUDIO='0')}),
         GENERAL:overrides(GENERAL,{'OPTIMIZATIONS':dict(MULTITHREADED_LOADING='0')}),
         GUI:overrides(GUI,{'BASIC':dict(ENABLED='1',FORCE_START='0',HIDE_UI='0' if dashboard else toggle)}),
-        SURFACE:surface,
+        surface_path:surface,
         CFG/'python.ini':overrides(CFG/'python.ini',{'HANDLINGROBOTDATA':{'ACTIVE':'1'}}),
         LUA/'manifest.ini':MANIFEST.encode(),LUA/'HandlingRobotData.lua':lua.encode(),
         PY/'HandlingRobotData.py':py.encode()}
